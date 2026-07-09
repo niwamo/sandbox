@@ -1,0 +1,8 @@
+{
+  "name": "omp",
+  "user": "1000:1000",
+  "mounts": [
+    { "src": "~/.omp", "dst": "/home/ubuntu/.omp", "required": false }
+  ],
+  "env_passthrough": ["OPENROUTER_API_KEY"]
+}

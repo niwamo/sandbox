@@ -1,0 +1,5 @@
+{
+  "name": "gemini",
+  "user": null,
+  "env_passthrough": ["GEMINI_API_KEY"]
+}
