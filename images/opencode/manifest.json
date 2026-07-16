@@ -1,9 +1,18 @@
 {
   "name": "opencode",
-  "user": "1000:1000",
   "mounts": [
-    { "src": "~/.config/opencode", "dst": "/home/ubuntu/.config/opencode", "required": false },
-    { "src": "~/.local/share/opencode", "dst": "/home/ubuntu/.local/share/opencode", "required": false }
+    {
+      "src": "~/.config/opencode",
+      "dst": "/home/ubuntu/.config/opencode",
+      "required": false
+    },
+    {
+      "src": "~/.local/share/opencode",
+      "dst": "/home/ubuntu/.local/share/opencode",
+      "required": false
+    }
   ],
-  "env_passthrough": ["OPENROUTER_API_KEY"]
+  "env_passthrough": [
+    "OPENROUTER_API_KEY"
+  ]
 }

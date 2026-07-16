@@ -18,3 +18,9 @@ RUN apt install build-essential -y; \
 
 RUN git clone https://github.com/python/cpython /root/cpython; \
     cd /root/cpython && ./configure --with-pydebug;
+
+COPY entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
+RUN chmod +x /usr/local/bin/sandbox-entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/sandbox-entrypoint.sh"]
+CMD ["/bin/bash"]

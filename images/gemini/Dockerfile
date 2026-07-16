@@ -5,6 +5,11 @@ ENV NVM_DIR=/root/.nvm
 
 RUN apt update && apt install -y curl gnupg
 
+COPY entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
+RUN chmod +x /usr/local/bin/sandbox-entrypoint.sh
+
+USER 1000:1000
+
 RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/deac4e0932eb3031656cdcbe12f0a7be2cacb69f/install.sh | bash && \
   export NVM_DIR="$HOME/.nvm" && \
   . "$NVM_DIR/nvm.sh" && \
@@ -17,4 +22,5 @@ COPY bashrc /root/.bashrc
 
 RUN unset DEBIAN_FRONTEND
 
+ENTRYPOINT ["/usr/local/bin/sandbox-entrypoint.sh"]
 CMD ["/bin/bash"]

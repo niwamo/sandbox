@@ -1,9 +1,19 @@
 {
   "name": "claude",
-  "user": "1000:1000",
   "mounts": [
-    { "src": "~/.claude", "dst": "/home/ubuntu/.claude", "required": false },
-    { "src": "~/.claude.json", "dst": "/home/ubuntu/.claude.json", "required": false }
+    {
+      "src": "~/.claude",
+      "dst": "/home/ubuntu/.claude",
+      "required": false
+    },
+    {
+      "src": "~/.claude.json",
+      "dst": "/home/ubuntu/.claude.json",
+      "required": false
+    }
   ],
-  "env_passthrough": ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]
+  "env_passthrough": [
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "ANTHROPIC_API_KEY"
+  ]
 }

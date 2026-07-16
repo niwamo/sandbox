@@ -44,6 +44,8 @@ class Context:
     env: dict
     is_tty: bool
     windows: bool
+    host_uid: int | None = None
+    host_gid: int | None = None
 
 
 def safe_basename(cwd: str) -> str:
@@ -180,9 +182,16 @@ def assemble_run_args(
     if opts.name:
         args += ["--name", opts.name]
 
-    user = opts.user if opts.user is not None else manifest.user
-    if user:
-        args += ["-u", user]
+    user_env = {}
+    if opts.user is not None:
+        args += ["-u", opts.user]
+    elif manifest.remap_user and ctx.host_uid is not None:
+        # run the remapping entrypoint as root
+        args += ["-u", "0:0", "-e", "SANDBOX_UID", "-e", "SANDBOX_GID"]
+        user_env["SANDBOX_UID"] = str(ctx.host_uid)
+        user_env["SANDBOX_GID"] = str(ctx.host_gid)
+    elif manifest.user:
+        args += ["-u", manifest.user]
 
     workdir = None
     if manifest.workdir_mount and manifest.workdir_mount.enabled:
@@ -215,7 +224,7 @@ def assemble_run_args(
     if command:
         args += command
 
-    return args, run_env
+    return args, {**run_env, **user_env}
 
 
 def _resolve_mount(mount: Mount, ctx: Context) -> str | None:
@@ -272,7 +281,9 @@ def launch(
         needs_build = False
 
     if needs_build:
-        code = docker.build(manifest.tag, manifest.context_dir, manifest.dockerfile)
+        code = docker.build(
+            manifest.tag, manifest.context_dir, manifest.dockerfile, opts.rebuild
+        )
         if code != 0:
             print(f"sandbox: build failed for {manifest.tag}", file=err)
             return code

@@ -18,7 +18,9 @@ class DockerClient(Protocol):
 
     def image_created(self, tag: str) -> float | None: ...
 
-    def build(self, tag: str, context_dir: str, dockerfile: str) -> int: ...
+    def build(
+        self, tag: str, context_dir: str, dockerfile: str, force: bool
+    ) -> int: ...
 
     def exec_run(
         self, run_args: list[str], env: dict[str, str] | None = None
@@ -40,12 +42,14 @@ class Docker:
             return None
         return parse_docker_time(result.stdout)
 
-    def build(self, tag: str, context_dir: str, dockerfile: str) -> int:
+    def build(
+        self, tag: str, context_dir: str, dockerfile: str, force: bool = False
+    ) -> int:
         """Build ``tag`` from ``context_dir``; return docker's exit code."""
-        result = subprocess.run(
-            [self.binary, "build", "-t", tag, "-f", dockerfile, "."],
-            cwd=context_dir,
-        )
+        cmd = [self.binary, "build", "-t", tag, "-f", dockerfile, "."]
+        if force:
+            cmd.append("--no-cache")
+        result = subprocess.run(cmd, cwd=context_dir)
         return result.returncode
 
     def exec_run(self, run_args: list[str], env: dict[str, str] | None = None) -> int:

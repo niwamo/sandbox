@@ -1,8 +1,13 @@
 {
   "name": "pi",
-  "user": "1000:1000",
   "mounts": [
-    { "src": "~/.pi", "dst": "/home/ubuntu/.pi", "required": false }
+    {
+      "src": "~/.pi",
+      "dst": "/home/ubuntu/.pi",
+      "required": false
+    }
   ],
-  "env_passthrough": ["OPENROUTER_API_KEY"]
+  "env_passthrough": [
+    "OPENROUTER_API_KEY"
+  ]
 }

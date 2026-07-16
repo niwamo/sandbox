@@ -93,6 +93,8 @@ def main(argv=None) -> int:
         env=dict(os.environ),
         is_tty=sys.stdin.isatty(),
         windows=os.name == "nt",
+        host_uid=os.getuid() if hasattr(os, "getuid") else None,
+        host_gid=os.getgid() if hasattr(os, "getgid") else None,
     )
 
     docker = Docker()

@@ -37,6 +37,7 @@ class Manifest:
     dockerfile: str  # relative to context_dir
     tag: str
     user: str | None
+    remap_user: bool
     mounts: list[Mount]
     env_passthrough: list[str]
     workdir_mount: WorkdirMount | None
@@ -122,6 +123,7 @@ def _build_manifest(data: dict, image_dir: Path, dir_name: str) -> Manifest:
         dockerfile=data.get("dockerfile", "Dockerfile"),
         tag=tag,
         user=data.get("user"),
+        remap_user=data.get("remap_user", True),
         mounts=mounts,
         env_passthrough=list(data.get("env_passthrough", [])),
         workdir_mount=workdir_mount,

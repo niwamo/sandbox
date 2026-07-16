@@ -19,8 +19,8 @@ RUN usermod -aG sudo ubuntu; \
 
 # The entrypoint materializes pi's OpenRouter credential from the environment on
 # startup; install it as root so it is on PATH for any user.
-COPY entrypoint.sh /usr/local/bin/pi-entrypoint
-RUN chmod 755 /usr/local/bin/pi-entrypoint
+COPY entrypoint.sh /usr/local/bin/sandbox-entrypoint
+RUN chmod 755 /usr/local/bin/sandbox-entrypoint
 
 USER 1000:1000
 
@@ -34,6 +34,5 @@ RUN mkdir -p /home/ubuntu/.pi
 
 RUN sudo chown -R ubuntu:ubuntu /home/ubuntu
 
-ENTRYPOINT ["/usr/local/bin/pi-entrypoint"]
-
+ENTRYPOINT ["/usr/local/bin/sandbox-entrypoint"]
 CMD ["/bin/bash"]

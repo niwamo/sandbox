@@ -8,10 +8,8 @@ RUN apt update && apt upgrade -y && \
 RUN usermod -aG sudo ubuntu; \
   echo "ubuntu ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers.d/ubuntu
 
-# The entrypoint materializes opencode's OpenRouter credential from the
-# environment on startup; install it as root so it is on PATH for any user.
-COPY entrypoint.sh /usr/local/bin/opencode-entrypoint
-RUN chmod 755 /usr/local/bin/opencode-entrypoint
+COPY entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
+RUN chmod +x /usr/local/bin/sandbox-entrypoint.sh
 
 USER 1000:1000
 
@@ -26,6 +24,6 @@ RUN mkdir -p /home/ubuntu/.local/share/opencode /home/ubuntu/.config/opencode
 
 RUN sudo chown -R ubuntu:ubuntu /home/ubuntu
 
-ENTRYPOINT ["/usr/local/bin/opencode-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/sandbox-entrypoint"]
 
 CMD ["/bin/bash"]
