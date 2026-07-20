@@ -3,7 +3,8 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt update && apt upgrade -y && \
-  apt install -y sudo git curl jq vim python3 iputils-ping ca-certificates
+  apt install -y sudo git curl gnupg jq vim iputils-ping util-linux \
+      python3 python3-pip python3-venv python3-requests pipx
 
 RUN usermod -aG sudo ubuntu; \
   echo "ubuntu ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers.d/ubuntu

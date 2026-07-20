@@ -3,7 +3,9 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 ENV NVM_DIR=/root/.nvm
 
-RUN apt update && apt install -y curl gnupg
+RUN apt update && apt upgrade -y && \
+  apt install -y sudo git curl gnupg jq vim iputils-ping util-linux \
+      python3 python3-pip python3-venv python3-requests pipx
 
 COPY entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
 RUN chmod +x /usr/local/bin/sandbox-entrypoint.sh
