@@ -4,7 +4,7 @@ import os
 import subprocess
 from typing import Protocol
 
-from .staleness import parse_docker_time
+from sandbox.staleness import LABEL_KEY
 
 
 class DockerClient(Protocol):
@@ -16,10 +16,22 @@ class DockerClient(Protocol):
 
     binary: str
 
-    def image_created(self, tag: str) -> float | None: ...
+    def image_label(self, tag: str) -> str | None:
+        """Value of the ``sb.source-hash`` label on ``tag``.
+
+        Returns ``None`` when the image does not exist, and ``""`` when it exists
+        but has no label (e.g. built by an older ``sb``); both make the caller
+        rebuild so the label gets stamped.
+        """
+        ...
 
     def build(
-        self, tag: str, context_dir: str, dockerfile: str, force: bool
+        self,
+        tag: str,
+        context_dir: str,
+        dockerfile: str,
+        force: bool = False,
+        labels: dict[str, str] | None = None,
     ) -> int: ...
 
     def exec_run(
@@ -31,24 +43,45 @@ class Docker:
     def __init__(self, binary: str = "docker"):
         self.binary = binary
 
-    def image_created(self, tag: str) -> float | None:
-        """Epoch seconds the image was built, or None if it does not exist."""
+    def image_label(self, tag: str) -> str | None:
+        """The ``sb.source-hash`` label on ``tag``, or None if it does not exist.
+
+        A present-but-absent label comes back as ``""`` (older docker emits the
+        literal ``<no value>`` for a missing map key, which we normalize). The
+        caller treats both ``None`` and ``""`` as "needs a build".
+        """
+        template = '{{index .Config.Labels "%s"}}' % LABEL_KEY
         result = subprocess.run(
-            [self.binary, "inspect", "-f", "{{.Created}}", tag],
+            [self.binary, "inspect", "-f", template, tag],
             capture_output=True,
             text=True,
         )
         if result.returncode != 0:
             return None
-        return parse_docker_time(result.stdout)
+        value = result.stdout.strip()
+        return "" if value == "<no value>" else value
 
     def build(
-        self, tag: str, context_dir: str, dockerfile: str, force: bool = False
+        self,
+        tag: str,
+        context_dir: str,
+        dockerfile: str,
+        force: bool = False,
+        labels: dict[str, str] | None = None,
     ) -> int:
-        """Build ``tag`` from ``context_dir``; return docker's exit code."""
-        cmd = [self.binary, "build", "-t", tag, "-f", dockerfile, "."]
+        """Build ``tag`` from ``context_dir``; return docker's exit code.
+
+        ``labels`` are stamped on the image with ``--label`` so the caller can
+        record the source hash it was built from and skip later no-op rebuilds
+        (BuildKit applies ``--label`` to the output image even on a cache hit).
+        """
+        cmd = [self.binary, "build", "-t", tag, "-f", dockerfile]
+        if labels:
+            for key, value in labels.items():
+                cmd += ["--label", f"{key}={value}"]
         if force:
             cmd.append("--no-cache")
+        cmd.append(".")
         result = subprocess.run(cmd, cwd=context_dir)
         return result.returncode
 

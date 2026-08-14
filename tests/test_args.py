@@ -21,6 +21,7 @@ from sandbox.run import (  # noqa: E402
     safe_basename,
     to_host_mount_path,
 )
+from sandbox.staleness import LABEL_KEY, source_hash  # noqa: E402
 
 
 def make_manifest(**overrides):
@@ -30,6 +31,7 @@ def make_manifest(**overrides):
         dockerfile="Dockerfile",
         tag="niwamo/demo:latest",
         user=None,
+        remap_user=True,
         mounts=[],
         env_passthrough=[],
         workdir_mount=WorkdirMount(),
@@ -240,6 +242,10 @@ class LaunchTest(unittest.TestCase):
         self.cwd = self.tmp / "proj"
         self.cwd.mkdir()
         self.manifest = make_manifest(context_dir=str(self.tmp))
+        # A Dockerfile marks the temp dir as a real build context so source_hash
+        # has something to fingerprint; the hash that means "up to date".
+        (self.tmp / "Dockerfile").write_text("FROM scratch\n")
+        self.fresh = source_hash(str(self.tmp))
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -248,7 +254,7 @@ class LaunchTest(unittest.TestCase):
         return Context(cwd=str(self.cwd), env=env, is_tty=False, windows=False)
 
     def test_explicit_env_value_reaches_exec_run_not_argv(self):
-        docker = FakeDocker(created=4_000_000_000.0)
+        docker = FakeDocker(label=self.fresh)
         launch(self.manifest, Options(env=["TOK=secret"]), self._ctx(), docker)
         run_call = [c for c in docker.calls if c[0] == "run"][0]
         run_args, run_env = run_call[1], run_call[2]
@@ -258,7 +264,7 @@ class LaunchTest(unittest.TestCase):
 
     def test_passthrough_forwarded_by_name_without_injection(self):
         manifest = make_manifest(context_dir=str(self.tmp), env_passthrough=["TOK"])
-        docker = FakeDocker(created=4_000_000_000.0)
+        docker = FakeDocker(label=self.fresh)
         launch(manifest, Options(), self._ctx(TOK="secret"), docker)
         run_call = [c for c in docker.calls if c[0] == "run"][0]
         run_args, run_env = run_call[1], run_call[2]
@@ -277,14 +283,14 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(docker.calls, [])
 
     def test_missing_image_builds_then_runs(self):
-        docker = FakeDocker(created=None)
+        docker = FakeDocker(exists=False)
         code = launch(self.manifest, Options(), self._ctx(), docker)
         self.assertEqual(code, 0)
         kinds = [call[0] for call in docker.calls]
         self.assertEqual(kinds, ["inspect", "build", "run"])
 
     def test_no_build_with_missing_image_errors(self):
-        docker = FakeDocker(created=None)
+        docker = FakeDocker(exists=False)
         err = io.StringIO()
         code = launch(
             self.manifest, Options(no_build=True), self._ctx(), docker, err=err
@@ -294,20 +300,39 @@ class LaunchTest(unittest.TestCase):
         self.assertNotIn("build", [call[0] for call in docker.calls])
 
     def test_fresh_image_skips_build(self):
-        # Image created far in the future, so the source is never newer.
-        docker = FakeDocker(created=4_000_000_000.0)
+        # The image's stamped source hash matches the current context hash.
+        docker = FakeDocker(label=self.fresh)
         code = launch(self.manifest, Options(), self._ctx(), docker)
         self.assertEqual(code, 0)
         self.assertEqual([call[0] for call in docker.calls], ["inspect", "run"])
 
+    def test_stale_label_rebuilds(self):
+        # The stamped hash is present but wrong (source changed) -> rebuild.
+        docker = FakeDocker(label="out-of-date-hash")
+        code = launch(self.manifest, Options(), self._ctx(), docker)
+        self.assertEqual(code, 0)
+        kinds = [call[0] for call in docker.calls]
+        self.assertEqual(kinds, ["inspect", "build", "run"])
+        # The new source hash is stamped on the rebuild.
+        build_call = [c for c in docker.calls if c[0] == "build"][0]
+        labels = build_call[5]
+        self.assertEqual(labels, {LABEL_KEY: self.fresh})
+
+    def test_unlabeled_image_rebuilds(self):
+        # Image built by an older sb (no label) -> rebuild to stamp one.
+        docker = FakeDocker(label="")
+        code = launch(self.manifest, Options(), self._ctx(), docker)
+        self.assertEqual(code, 0)
+        self.assertIn("build", [call[0] for call in docker.calls])
+
     def test_rebuild_forces_build(self):
-        docker = FakeDocker(created=4_000_000_000.0)
+        docker = FakeDocker(label=self.fresh)
         code = launch(self.manifest, Options(rebuild=True), self._ctx(), docker)
         self.assertEqual(code, 0)
         self.assertIn("build", [call[0] for call in docker.calls])
 
     def test_build_failure_returns_code(self):
-        docker = FakeDocker(created=None, build_code=7)
+        docker = FakeDocker(exists=False, build_code=7)
         err = io.StringIO()
         code = launch(self.manifest, Options(), self._ctx(), docker, err=err)
         self.assertEqual(code, 7)

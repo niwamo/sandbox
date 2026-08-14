@@ -11,9 +11,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .docker import DockerClient
-from .manifest import Manifest, Mount
-from .staleness import is_stale
+from sandbox.docker import DockerClient
+from sandbox.manifest import Manifest, Mount
+from sandbox.staleness import LABEL_KEY, source_hash
 
 # Forwarding these via --all-env would clobber the container's own values.
 ALL_ENV_DENYLIST = {"PATH", "HOME", "HOSTNAME"}
@@ -267,9 +267,10 @@ def launch(
         print(shlex.join([docker.binary, *run_args]), file=out)
         return 0
 
-    created = docker.image_created(manifest.tag)
-    missing = created is None
-    needs_build = opts.rebuild or missing or is_stale(created, manifest.context_dir)
+    current = source_hash(manifest.context_dir)
+    label = docker.image_label(manifest.tag)
+    missing = label is None
+    needs_build = opts.rebuild or missing or label != current
 
     if needs_build and opts.no_build:
         if missing:
@@ -282,7 +283,11 @@ def launch(
 
     if needs_build:
         code = docker.build(
-            manifest.tag, manifest.context_dir, manifest.dockerfile, opts.rebuild
+            manifest.tag,
+            manifest.context_dir,
+            manifest.dockerfile,
+            opts.rebuild,
+            {LABEL_KEY: current},
         )
         if code != 0:
             print(f"sandbox: build failed for {manifest.tag}", file=err)

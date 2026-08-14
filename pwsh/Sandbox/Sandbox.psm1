@@ -45,7 +45,8 @@ function Get-SandboxManifest {
     $manifestName = if ($data.name) { $data.name } else { $Name }
     $context = if ($data.context) { $data.context } else { '.' }
     $contextDir = (Resolve-Path (Join-Path $imageDir $context)).Path
-    $tag = if ($data.tag) { $data.tag } else { "$script:DockerUser/$manifestName`:latest" }
+    $defaultTag = "$script:DockerUser/$manifestName`:latest"
+    $tag = if ($data.tag) { $data.tag } else { $defaultTag }
 
     $mounts = @()
     foreach ($m in @($data.mounts)) {
@@ -64,50 +65,64 @@ function Get-SandboxManifest {
     }
 
     $command = $null
-    if ($data.PSObject.Properties.Name -contains 'command' -and $null -ne $data.command) {
+    $hasCommand = $data.PSObject.Properties.Name -contains 'command'
+    $hasInteractive = $data.PSObject.Properties.Name -contains 'interactive'
+    if ($hasCommand -and $null -ne $data.command) {
         $command = @($data.command)
     }
-
     return @{
         Name           = $manifestName
         ContextDir     = $contextDir
-        Dockerfile     = if ($data.dockerfile) { $data.dockerfile } else { 'Dockerfile' }
+        Dockerfile     = if ($data.dockerfile) { $data.dockerfile } `
+            else { 'Dockerfile' }
         Tag            = $tag
         User           = $data.user
         Mounts         = $mounts
         EnvPassthrough = $envPassthrough
-        WorkdirMount   = (Get-SandboxWorkdirMount $data)
+        WorkdirMount   = (Get-SandboxWorkdirMount -Data $data)
         Command        = $command
-        Interactive    = if ($data.PSObject.Properties.Name -contains 'interactive') { [bool]$data.interactive } else { $true }
+        Interactive    = `
+          if ($hasInteractive) { [bool]$data.interactive } else { $true }
     }
 }
 
 function Get-SandboxWorkdirMount {
-    param($data)
+    param($Data)
     # A missing key uses defaults; an explicit null disables the working-dir mount.
-    if ($data.PSObject.Properties.Name -notcontains 'workdir_mount') {
-        return @{ Enabled = $true; ContainerPath = '/opt/{basename}'; SetWorkdir = $true }
+    if ($Data.PSObject.Properties.Name -notcontains 'workdir_mount') {
+        return @{
+            Enabled       = $true
+            ContainerPath = '/opt/{basename}'
+            SetWorkdir    = $true
+        }
     }
-    $value = $data.workdir_mount
+    $value = $Data.workdir_mount
     if ($null -eq $value) { return $null }
+    $hasEnabled = $value.PSObject.Properties.Name -contains 'enabled'
+    $hasSetWorkdir = $value.PSObject.Properties.Name -contains 'set_workdir'
+    $cp = $value.container_path
+    if (-not $cp) { $cp = '/opt/{basename}'}
     return @{
-        Enabled       = if ($value.PSObject.Properties.Name -contains 'enabled') { [bool]$value.enabled } else { $true }
-        ContainerPath = if ($value.container_path) { $value.container_path } else { '/opt/{basename}' }
-        SetWorkdir    = if ($value.PSObject.Properties.Name -contains 'set_workdir') { [bool]$value.set_workdir } else { $true }
+        Enabled       = if ($hasEnabled) { [bool]$value.enabled } else { $true }
+        ContainerPath = $cp
+        SetWorkdir    = if ($hasSetWorkdir) { [bool]$value.set_workdir } else { $true }
     }
 }
 
 function Get-SandboxSafeBasename {
     param([string]$Cwd)
     $base = Split-Path -Leaf $Cwd
-    if (-not $base -or $base -eq '.' -or $base -eq '..') { return $script:FallbackBasename }
+    if (-not $base -or $base -eq '.' -or $base -eq '..') {
+        return $script:FallbackBasename
+    }
     if ($base -match '^[A-Za-z0-9._-]+$') { return $base }
     return $script:FallbackBasename
 }
 
 function Expand-SandboxPath {
     param([string]$Value, [string]$Cwd, [hashtable]$EnvTable)
-    $out = $Value.Replace('{cwd}', $Cwd).Replace('{basename}', (Get-SandboxSafeBasename $Cwd))
+    $basename = Get-SandboxSafeBasename -Cwd $Cwd
+    $out = $Value.Replace('{cwd}', $Cwd).Replace('{basename}', $basename)
     if ($out.StartsWith('~')) {
         $homeDir = $EnvTable['HOME']
         if (-not $homeDir) { $homeDir = $EnvTable['USERPROFILE'] }
@@ -144,7 +159,11 @@ function ConvertFrom-SandboxMountSpec {
     }
     $sep = $body.LastIndexOf(':')
     if ($sep -le 0) { throw "invalid mount spec (need SRC:DST): $Spec" }
-    return @{ src = $body.Substring(0, $sep); dst = $body.Substring($sep + 1); ro = $ro }
+    return @{
+        src = $body.Substring(0, $sep)
+        dst = $body.Substring($sep + 1)
+        ro = $ro
+    }
 }
 
 function Get-SandboxEnv {
@@ -184,19 +203,22 @@ function Get-SandboxEnv {
 
 function Resolve-SandboxMount {
     param($Mount, [string]$Cwd, [hashtable]$EnvTable, [bool]$Windows)
-    $src = Expand-SandboxPath $Mount.src $Cwd $EnvTable
+    $src = Expand-SandboxPath -Value $Mount.src -Cwd $Cwd -EnvTable $EnvTable
     if (-not (Test-Path $src)) {
         if ($Mount.required) { throw "mount source does not exist: $src" }
         return $null
     }
-    $hostPath = ConvertTo-SandboxHostPath $src $Windows
+    $hostPath = ConvertTo-SandboxHostPath -Path $src -Windows $Windows
     $spec = "$hostPath`:$($Mount.dst)"
     if ($Mount.ro) { $spec += ':ro' }
     return $spec
 }
 
 function Build-SandboxRunArgs {
-    param($Manifest, $Opts, [string]$Cwd, [hashtable]$EnvTable, [bool]$IsTty, [bool]$Windows)
+    param(
+        $Manifest, $Opts, [string]$Cwd, [hashtable]$EnvTable,
+        [bool]$IsTty, [bool]$Windows
+    )
 
     $dockerArgs = @('run', '--rm')
 
@@ -208,25 +230,29 @@ function Build-SandboxRunArgs {
 
     $workdir = $null
     if ($Manifest.WorkdirMount -and $Manifest.WorkdirMount.Enabled) {
-        $containerPath = Expand-SandboxPath $Manifest.WorkdirMount.ContainerPath $Cwd $EnvTable
-        $hostPath = ConvertTo-SandboxHostPath $Cwd $Windows
+        $wdm = $Manifest.WorkdirMount
+        $containerPath = Expand-SandboxPath -Value $wdm.ContainerPath `
+            -Cwd $Cwd -EnvTable $EnvTable
+        $hostPath = ConvertTo-SandboxHostPath -Path $Cwd -Windows $Windows
         $dockerArgs += @('-v', "$hostPath`:$containerPath")
         if ($Manifest.WorkdirMount.SetWorkdir) { $workdir = $containerPath }
     }
 
     foreach ($mount in $Manifest.Mounts) {
-        $spec = Resolve-SandboxMount $mount $Cwd $EnvTable $Windows
+        $spec = Resolve-SandboxMount -Mount $mount -Cwd $Cwd `
+            -EnvTable $EnvTable -Windows $Windows
         if ($null -ne $spec) { $dockerArgs += @('-v', $spec) }
     }
 
     foreach ($raw in $Opts.Mounts) {
-        $parsed = ConvertFrom-SandboxMountSpec $raw
+        $parsed = ConvertFrom-SandboxMountSpec -Spec $raw
         $parsed.required = $true
-        $spec = Resolve-SandboxMount $parsed $Cwd $EnvTable $Windows
+        $spec = Resolve-SandboxMount -Mount $parsed -Cwd $Cwd `
+            -EnvTable $EnvTable -Windows $Windows
         $dockerArgs += @('-v', $spec)
     }
 
-    $forward = Get-SandboxEnv $Manifest $Opts $EnvTable
+    $forward = Get-SandboxEnv -Manifest $Manifest -Opts $Opts -EnvTable $EnvTable
     foreach ($key in $forward.Names) {
         $dockerArgs += @('-e', $key)
     }
@@ -240,29 +266,46 @@ function Build-SandboxRunArgs {
     return @{ Args = $dockerArgs; Env = $forward.Overrides }
 }
 
-function ConvertFrom-SandboxDockerTime {
-    param([string]$Value)
-    # Trim docker's nanosecond precision to the 7 fractional digits .NET accepts.
-    $text = [regex]::Replace($Value.Trim(), '(\.\d{7})\d+', '$1')
-    return [datetimeoffset]::Parse(
-        $text, [cultureinfo]::InvariantCulture,
-        [System.Globalization.DateTimeStyles]::RoundtripKind).UtcDateTime
-}
+# The docker label carrying a content hash of the build context the image was
+# built from. Set at build time via --label and read back via inspect; comparing
+# it against the current context hash decides staleness.
+$script:SourceHashLabel = 'sb.source-hash'
 
-function Get-SandboxImageCreated {
-    param([string]$Tag)
-    $created = & docker inspect -f '{{.Created}}' $Tag 2>$null
-    if ($LASTEXITCODE -ne 0) { return $null }
-    return ConvertFrom-SandboxDockerTime $created
-}
-
-function Get-SandboxNewestMtime {
+function Get-SandboxSourceHash {
     param([string]$Dir)
-    $newest = (Get-Item $Dir).LastWriteTimeUtc
-    foreach ($item in (Get-ChildItem -Recurse -Force $Dir)) {
-        if ($item.LastWriteTimeUtc -gt $newest) { $newest = $item.LastWriteTimeUtc }
+    # SHA-256 over the content of every file under $Dir, paths taken relative to
+    # $Dir (POSIX-style, sorted) so the digest is order- and location-independent.
+    # This mirrors the Python implementation so a label stamped by one front end is
+    # understood by the other.
+    $root = (Resolve-Path $Dir).Path.TrimEnd('\', '/')
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = New-Object System.IO.MemoryStream
+    $files = Get-ChildItem -Recurse -File -Force $root | Sort-Object FullName
+    foreach ($file in $files) {
+        $rel = $file.FullName.Substring($root.Length + 1).Replace('\', '/')
+        $pathBytes = [Text.Encoding]::UTF8.GetBytes($rel)
+        $stream.Write($pathBytes, 0, $pathBytes.Length)
+        $stream.WriteByte(0)
+        $content = [System.IO.File]::ReadAllBytes($file.FullName)
+        $stream.Write($content, 0, $content.Length)
+        $stream.WriteByte(0)
     }
-    return $newest
+    $hash = $sha.ComputeHash($stream.ToArray())
+    return ($hash | ForEach-Object { $_.ToString('x2') }) -join ''
+}
+
+function Get-SandboxImageLabel {
+    param([string]$Tag)
+    # Returns $null when the image is missing (inspect fails), "" when it exists
+    # but has no sb.source-hash label (older sb build, or a pulled image), or the
+    # label value otherwise. $null and "" both make the caller rebuild so the
+    # label gets stamped.
+    $template = '{{index .Config.Labels "' + $script:SourceHashLabel + '"}}'
+    $value = & docker inspect -f $template $Tag 2>$null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $value = $value.Trim()
+    if ($value -eq '<no value>') { return '' }
+    return $value
 }
 
 function Get-SandboxEnvTable {
@@ -291,9 +334,9 @@ function Invoke-Sandbox {
     }
 
     $imagesRoot = Resolve-SandboxImagesRoot
-    $manifest = Get-SandboxManifest $imagesRoot $Image
+    $manifest = Get-SandboxManifest -ImagesRoot $imagesRoot -Name $Image
     if ($null -eq $manifest) {
-        $available = (Get-SandboxImages $imagesRoot) -join ', '
+        $available = (Get-SandboxImages -ImagesRoot $imagesRoot) -join ', '
         Write-Error "unknown image '$Image'; available images: $available"
         return
     }
@@ -315,7 +358,15 @@ function Invoke-Sandbox {
     $isTty = -not [Console]::IsInputRedirected
 
     try {
-        $built = Build-SandboxRunArgs $manifest $opts $cwd $envTable $isTty $windows
+        $runArgsParams = @{
+            Manifest  = $manifest
+            Opts      = $opts
+            Cwd       = $cwd
+            EnvTable  = $envTable
+            IsTty     = $isTty
+            Windows   = $windows
+        }
+        $built = Build-SandboxRunArgs @runArgsParams
     }
     catch {
         Write-Error "sb: $($_.Exception.Message)"
@@ -336,12 +387,10 @@ function Invoke-Sandbox {
         return
     }
 
-    $created = Get-SandboxImageCreated $manifest.Tag
-    $missing = $null -eq $created
-    $needsBuild = $opts.Rebuild -or $missing
-    if (-not $needsBuild) {
-        $needsBuild = (Get-SandboxNewestMtime $manifest.ContextDir) -gt $created
-    }
+    $current = Get-SandboxSourceHash -Dir $manifest.ContextDir
+    $label = Get-SandboxImageLabel -Tag $manifest.Tag
+    $missing = $null -eq $label
+    $needsBuild = $opts.Rebuild -or $missing -or ($label -ne $current)
 
     if ($needsBuild -and $opts.NoBuild) {
         if ($missing) {
@@ -353,14 +402,18 @@ function Invoke-Sandbox {
 
     if ($needsBuild) {
         $dockerfilePath = Join-Path $manifest.ContextDir $manifest.Dockerfile
-        & docker build -t $manifest.Tag -f $dockerfilePath $manifest.ContextDir
+        $buildArgs = @('build', '-t', $manifest.Tag, '-f', $dockerfilePath,
+            '--label', "$script:SourceHashLabel=$current")
+        if ($opts.Rebuild) { $buildArgs += '--no-cache' }
+        $buildArgs += $manifest.ContextDir
+        & docker @buildArgs
         if ($LASTEXITCODE -ne 0) {
             Write-Error "sb: build failed for $($manifest.Tag)"
             return
         }
     }
 
-    Invoke-SandboxDocker $runArgs $runEnv
+    Invoke-SandboxDocker -RunArgs $runArgs -RunEnv $runEnv
 }
 
 function Invoke-SandboxDocker {

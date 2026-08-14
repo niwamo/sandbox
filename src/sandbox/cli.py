@@ -5,9 +5,9 @@ import os
 import shutil
 import sys
 
-from .docker import Docker
-from .manifest import discover_images, load_manifest, resolve_images_root
-from .run import Context, Options, launch
+from sandbox.docker import Docker
+from sandbox.manifest import discover_images, load_manifest, resolve_images_root
+from sandbox.run import Context, Options, launch
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -1,55 +1,36 @@
-"""Portable image-vs-source staleness check.
+"""Content-based image-vs-source staleness.
 
-Old versions compared ``docker history ... CreatedAt`` (via GNU ``date -f``)
-against ``stat -c %Y`` of the build dir. Both are GNU-specific. Here we parse the
-RFC3339 timestamp from ``docker inspect`` and compare it against the newest file
-mtime anywhere in the build context, using only the standard library.
+Staleness is decided by comparing a fingerprint of the build context against a
+label stamped on the image at build time (``sb.source-hash``; see ``docker.py``).
+
+The label is based solely on file *contents*, not mtimes. It survives BuildKit
+cache-hit builds, which reuse the cached image verbatim and leave ``.Created``
+unchanged but still apply ``--label`` to the output image, so the stamped hash
+advances and the next launch stays cached.
 """
 
-from datetime import datetime
+import hashlib
 from pathlib import Path
 
+# Docker label carrying the source hash of the context the image was built from.
+LABEL_KEY = "sb.source-hash"
 
-def newest_source_mtime(build_dir: str) -> float:
-    """Return the newest mtime (epoch seconds) of any file under ``build_dir``.
 
-    Walking the whole tree (Dockerfile, install.sh, bashrc, manifest.json) is
-    strictly better than the old single-dir mtime, which missed edits to files
-    inside the directory on some platforms.
+def source_hash(build_dir: str) -> str:
+    """SHA-256 over the content of every file under ``build_dir``.
+
+    Paths are taken relative to ``build_dir``, rendered POSIX-style, and sorted,
+    so the digest is independent of traversal order and of where the context
+    lives on disk. Only regular files contribute (matching what ``docker build``
+    sends as the context).
     """
     root = Path(build_dir)
-    newest = root.stat().st_mtime
-    for path in root.rglob("*"):
-        if path.is_file():
-            newest = max(newest, path.stat().st_mtime)
-    return newest
-
-
-def parse_docker_time(value: str) -> float:
-    """Parse a docker ``.Created`` RFC3339 timestamp into epoch seconds.
-
-    Docker emits nanosecond precision and a trailing ``Z`` (e.g.
-    ``2023-11-15T12:34:56.789012345Z``), neither of which ``fromisoformat``
-    accepts before Python 3.11, so we normalize both.
-    """
-    text = value.strip()
-
-    timezone = ""
-    if text.endswith("Z"):
-        text = text[:-1]
-        timezone = "+00:00"
-    elif "+" in text[10:]:
-        offset = text.index("+", 10)
-        timezone = text[offset:]
-        text = text[:offset]
-
-    if "." in text:
-        head, fraction = text.split(".", 1)
-        text = head + "." + fraction[:6]
-
-    return datetime.fromisoformat(text + timezone).timestamp()
-
-
-def is_stale(image_created: float, build_dir: str) -> bool:
-    """True when any source file is newer than the built image."""
-    return newest_source_mtime(build_dir) > image_created
+    digest = hashlib.sha256()
+    paths = sorted(p for p in root.rglob("*") if p.is_file())
+    for path in paths:
+        rel = path.relative_to(root).as_posix()
+        digest.update(rel.encode())
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()

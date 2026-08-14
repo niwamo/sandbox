@@ -127,7 +127,9 @@ class RealManifestsTest(unittest.TestCase):
     def test_claude(self):
         manifest = load_manifest(self.root, "claude")
         assert manifest is not None
-        self.assertEqual(manifest.user, "1000:1000")
+        # claude relies on the default remap_user; it sets no explicit user.
+        self.assertIsNone(manifest.user)
+        self.assertTrue(manifest.remap_user)
         dsts = {m.dst for m in manifest.mounts}
         self.assertIn("/home/ubuntu/.claude", dsts)
         self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", manifest.env_passthrough)

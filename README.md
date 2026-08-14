@@ -18,12 +18,12 @@ works from either front end. An image is just a directory with a `Dockerfile`; a
 
 ```
 pyproject.toml          # Python project (installs the `sb` command)
-src/sandbox/                # Python package
+src/sandbox/            # Python package
 images/                 # image definitions (shared by both front ends)
   claude/{manifest.json,Dockerfile,...}
   gemini/{manifest.json,Dockerfile,...}
   ...
-pwsh/Sandbox/         # PowerShell module (Sandbox.psd1 + Sandbox.psm1)
+pwsh/Sandbox/           # PowerShell module (Sandbox.psd1 + Sandbox.psm1)
 tests/                  # Python unittest suite (no docker daemon required)
 ```
 
@@ -159,8 +159,10 @@ Both front ends follow the same steps (this is the normative contract):
 
 1. Resolve the images root and load `images/<image>/` (its `manifest.json` if
    present, otherwise defaults).
-1. Check staleness: compare the image's `docker inspect` creation time against
-   the newest file mtime anywhere in the build context.
+1. Check staleness: fingerprint the build context (a SHA-256 over every file's
+   content) and compare it to the `sb.source-hash` label stamped on the image at
+   the last build. Build only if the image is missing, the label is absent
+   (older `sb` build), or the fingerprint has changed.
 1. Build if the image is missing, stale, or `--rebuild` was given (unless
    `--no-build`).
 1. Assemble the `docker run` arguments from the manifest plus CLI options,
