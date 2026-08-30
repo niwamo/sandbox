@@ -145,8 +145,8 @@ Example (`images/claude/manifest.json`):
 
 ## `sb` launch process
 
-1. Resolve the images root and load `images/<image>/` (its `manifest.json` if
-   present, otherwise defaults).
+1. Search the image roots (see Layout) in order for `<image>/`, and load its
+   definition.
 1. Check staleness: fingerprint the build context (a SHA-256 over every file's
    content) and compare it to the `sb.source-hash` label stamped on the image at
    the last build. Build only if the image is missing, the label is absent

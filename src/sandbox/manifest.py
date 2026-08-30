@@ -45,57 +45,56 @@ class Manifest:
     interactive: bool
 
 
-def resolve_images_root() -> Path:
-    """Find the images directory.
+def resolve_image_roots() -> list[Path]:
+    """Return candidate images-root directories, in descending precedence.
 
-    Order: ``SANDBOX_IMAGES_DIR`` override, then the copy packaged inside the installed
-    ``sandbox`` package, then a repo-root ``images/`` fallback for dev checkouts.
+    Order: ``SANDBOX_IMAGES_DIR`` override, then the copy packaged inside the
+    installed ``sandbox`` package, then an ``images/`` directory in the current
+    working directory. Only directories that actually exist are returned; each
+    image lookup then searches these roots in order (see ``load_manifest``).
     """
+    roots = []
+
     override = os.environ.get("SANDBOX_IMAGES_DIR")
     if override:
-        return Path(override)
+        roots.append(Path(override))
 
-    packaged = Path(str(importlib.resources.files("sandbox"))) / "images"
-    if packaged.is_dir():
-        return packaged
+    roots.append(Path(str(importlib.resources.files("sandbox"))) / "images")
+    roots.append(Path.cwd() / "images")
 
-    here = Path(__file__).resolve()
-    for parent in here.parents:
-        candidate = parent / "images"
-        if candidate.is_dir():
-            return candidate
-
-    return packaged
+    return [root for root in roots if root.is_dir()]
 
 
-def discover_images(images_root: Path) -> list[str]:
-    """Return the sorted names of image dirs, identified by a Dockerfile.
+def discover_images(image_roots: list[Path]) -> list[str]:
+    """Return the sorted, deduped names of image dirs across all roots.
 
     Every image needs a Dockerfile; a manifest.json is optional (a missing one means
     all defaults), so the Dockerfile is what marks a directory as an image.
     """
-    if not images_root.is_dir():
-        return []
-    names = []
-    for child in images_root.iterdir():
-        if child.is_dir() and (child / "Dockerfile").is_file():
-            names.append(child.name)
+    names = set()
+    for root in image_roots:
+        for child in root.iterdir():
+            if child.is_dir() and (child / "Dockerfile").is_file():
+                names.add(child.name)
     return sorted(names)
 
 
-def load_manifest(images_root: Path, name: str) -> Manifest | None:
-    """Load the manifest for ``name``, or return None if there is no such image.
+def load_manifest(image_roots: list[Path], name: str) -> Manifest | None:
+    """Load the manifest for ``name`` from the first root that defines it.
 
-    An image is any directory with a Dockerfile. The manifest.json is optional: when
-    it is absent we apply all defaults.
+    Searches ``image_roots`` in order and uses the first match. An image is any
+    directory with a Dockerfile. The manifest.json is optional (when it is absent, we
+    apply all defaults).
     """
-    image_dir = images_root / name
-    if not (image_dir / "Dockerfile").is_file():
-        return None
+    for root in image_roots:
+        image_dir = root / name
+        if not (image_dir / "Dockerfile").is_file():
+            continue
+        manifest_path = image_dir / "manifest.json"
+        data = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+        return _build_manifest(data, image_dir, name)
 
-    manifest_path = image_dir / "manifest.json"
-    data = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
-    return _build_manifest(data, image_dir, name)
+    return None
 
 
 def _build_manifest(data: dict, image_dir: Path, dir_name: str) -> Manifest:

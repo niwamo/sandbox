@@ -6,7 +6,7 @@ import shutil
 import sys
 
 from sandbox.docker import Docker
-from sandbox.manifest import discover_images, load_manifest, resolve_images_root
+from sandbox.manifest import discover_images, load_manifest, resolve_image_roots
 from sandbox.run import Context, Options, launch
 
 
@@ -69,10 +69,10 @@ def main(argv=None) -> int:
 
     args = build_parser().parse_args(head)
 
-    images_root = resolve_images_root()
-    manifest = load_manifest(images_root, args.image)
+    image_roots = resolve_image_roots()
+    manifest = load_manifest(image_roots, args.image)
     if manifest is None:
-        available = ", ".join(discover_images(images_root)) or "(none found)"
+        available = ", ".join(discover_images(image_roots)) or "(none found)"
         print(f"sandbox: unknown image '{args.image}'", file=sys.stderr)
         print(f"available images: {available}", file=sys.stderr)
         return 2
