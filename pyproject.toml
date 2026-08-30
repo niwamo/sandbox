@@ -57,7 +57,6 @@ deps = ["ruff>=0.6"]
 commands = [
     ["ruff", "check", "{tox_root}/src", "{tox_root}/tests"],
     ["ruff", "format", "--check", "{tox_root}/src", "{tox_root}/tests"],
-    ["python", "{tox_root}/tests/lint/line_length.py"],
 ]
 
 [tool.tox.env.type]

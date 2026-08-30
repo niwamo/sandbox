@@ -1,41 +1,43 @@
 # sandbox
 
-`sb` is a thin, manifest-driven wrapper around `docker`. It builds a per-tool
-image from a bundled Dockerfile (rebuilding only when the source changed), then
-runs it with the current working directory mounted, along with selected mounts
-and environment variables carried over from the host.
+`sb` defines, manages, and launches sandbox environments for agents and/or
+development via a container backend (`docker`). It builds container images --
+which are rebuilt when their definition changes -- and runs them with the
+current working directory mounted, along with selected mounts and environment
+variables carried over from the host. Per-image mounts and environment variables
+are configurable via a manifest.
 
-It ships in two interchangeable forms with the same behavior:
+It is distributed as a Python CLI installable with `pipx` or `uv`, e.g.:
 
-- a Python tool installable with `pipx` or `uv`, exposing a `sb` command;
-- a PowerShell module exposing the `Invoke-Sandbox` function (aliased `sb`).
+```sh
+pipx install git+https://github.com/niwamo/sandbox
+sb <image> [options] [-- <container command...>]
+```
 
-Both read the same image definitions under `images/`, so an image defined once
-works from either front end. An image is just a directory with a `Dockerfile`; a
-`manifest.json` beside it is optional and only needed to override defaults.
+It comes with default image definitions (see `images/`).
 
 ## Layout
 
 ```
 pyproject.toml          # Python project (installs the `sb` command)
 src/sandbox/            # Python package
-images/                 # image definitions (shared by both front ends)
+images/                 # image definitions
   claude/{manifest.json,Dockerfile,...}
   gemini/{manifest.json,Dockerfile,...}
   ...
-pwsh/Sandbox/           # PowerShell module (Sandbox.psd1 + Sandbox.psm1)
-tests/                  # Python unittest suite (no docker daemon required)
+tests/                  # Python unittest suite
 ```
 
-The image definitions are resolved at runtime in this order: the
-`SANDBOX_IMAGES_DIR` environment variable, then the copy packaged inside the
-installed Python package, then a repo-root `images/` directory (for running from
-a checkout). The PowerShell module resolves `images/` relative to the module
-location, with the same `SANDBOX_IMAGES_DIR` override.
+`sb` looks for image definitions in several places. In order of descending
+precedence:
+
+- the dir pointed to by the `SANDBOX_IMAGES_DIR` environment variable
+- the `images/` dir sitting next to the `uv` or `pipx`-managed install
+- an `images/` directory in the current working directory
 
 ## Install
 
-Python (from a checkout or a git URL):
+From a checkout or a git URL:
 
 ```
 pipx install .
@@ -43,13 +45,6 @@ pipx install .
 uv tool install .
 # or directly from the repo
 pipx install git+https://github.com/niwamo/sandbox
-```
-
-PowerShell:
-
-```powershell
-Import-Module ./pwsh/Sandbox/Sandbox.psd1
-# or copy pwsh/Sandbox into a $env:PSModulePath directory and: Import-Module Sandbox
 ```
 
 `docker` must be installed and the current user must have access to the daemon.
@@ -60,27 +55,22 @@ Import-Module ./pwsh/Sandbox/Sandbox.psd1
 sb <image> [options] [-- <container command...>]
 ```
 
-```powershell
-Invoke-Sandbox <image> [options] [-- <container command...>]
-sb         <image> [options] [-- <container command...>]   # alias
-```
-
 Running `sb claude` builds `niwamo/claude:latest` if it is missing or out of
 date, then drops you into the container with the working directory mounted.
 
 ### Options
 
-| Option                       | PowerShell        | Meaning                                                                  |
-| ---------------------------- | ----------------- | ------------------------------------------------------------------------ |
-| `-r`, `--rebuild`            | `-Rebuild`        | force a rebuild, ignoring the staleness check                            |
-| `--no-build`                 | `-NoBuild`        | never build; error if the image is missing                               |
-| `-e`, `--env KEY[=VAL]`      | `-Env`            | add an env var; a bare `KEY` forwards the host value if set (repeatable) |
-| `--all-env`                  | `-AllEnv`         | forward the entire host environment (except `PATH`, `HOME`, `HOSTNAME`)  |
-| `-v`, `--mount SRC:DST[:ro]` | `-Mount`          | add a bind mount on top of the manifest's (repeatable)                   |
-| `-u`, `--user`               | `-User`           | override the container user                                              |
-| `--name`                     | `-Name`           | set the container name                                                   |
-| `--dry-run`                  | `-DryRun`         | print the assembled `docker` command instead of running it               |
-| trailing `-- ...`            | trailing `-- ...` | command to run in the container (overrides the manifest default)         |
+| Option                       | Meaning                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| `-r`, `--rebuild`            | force a rebuild, ignoring the staleness check                            |
+| `--no-build`                 | never build; error if the image is missing                               |
+| `-e`, `--env KEY[=VAL]`      | add an env var; a bare `KEY` forwards the host value if set (repeatable) |
+| `--all-env`                  | forward the entire host environment (except `PATH`, `HOME`, `HOSTNAME`)  |
+| `-v`, `--mount SRC:DST[:ro]` | add a bind mount on top of the manifest's (repeatable)                   |
+| `-u`, `--user`               | override the container user                                              |
+| `--name`                     | set the container name                                                   |
+| `--dry-run`                  | print the assembled `docker` command instead of running it               |
+| trailing `-- ...`            | command to run in the container (overrides the manifest default)         |
 
 Layering, lowest to highest precedence: manifest defaults, then `--all-env`,
 then `--env`/`--mount` (additive), then `--user`. Env vars listed for
@@ -153,9 +143,7 @@ Example (`images/claude/manifest.json`):
 }
 ```
 
-## How the launch pipeline works
-
-Both front ends follow the same steps (this is the normative contract):
+## `sb` launch process
 
 1. Resolve the images root and load `images/<image>/` (its `manifest.json` if
    present, otherwise defaults).
@@ -169,7 +157,7 @@ Both front ends follow the same steps (this is the normative contract):
    expanding `~`/`${VAR}`/`{cwd}`/`{basename}` on the host.
 1. Run the container (or, with `--dry-run`, print the command).
 
-## Adding an image
+## How-to: add an image
 
 1. Create `images/<name>/` with a `Dockerfile`.
 1. Optionally add a `manifest.json` to override defaults (extra mounts, a
@@ -177,9 +165,7 @@ Both front ends follow the same steps (this is the normative contract):
    manifest at all.
 1. Run `sb <name>`.
 
-## Development
-
-Run the Python test suite (no docker daemon needed):
+## How-to: run the tests
 
 ```
 pipx install tox
