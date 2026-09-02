@@ -1,10 +1,4 @@
-"""Load and validate per-image manifests, and resolve the images directory.
-
-A manifest is a JSON file (``images/<name>/manifest.json``) that declares what was
-previously hardcoded in the shell launcher: the container user, extra bind mounts,
-host env vars to carry over, and how the working directory is mounted. See README.md
-for the normative field reference.
-"""
+"""Resolve sandbox definitions and manifests."""
 
 import importlib.resources
 import json
@@ -13,6 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DOCKER_USER = "niwamo"
+
+# per-project image definition, invoked with `sb .` OR a dir of image dirs
+LOCAL_MANIFEST_DIR = ".sandbox"
 
 
 @dataclass
@@ -48,10 +45,10 @@ class Manifest:
 def resolve_image_roots() -> list[Path]:
     """Return candidate images-root directories, in descending precedence.
 
-    Order: ``SANDBOX_IMAGES_DIR`` override, then the copy packaged inside the
-    installed ``sandbox`` package, then an ``images/`` directory in the current
-    working directory. Only directories that actually exist are returned; each
-    image lookup then searches these roots in order (see ``load_manifest``).
+    Order: ``SANDBOX_IMAGES_DIR`` override, then ``.sandbox/`` in the CWD (unless it's
+    a single local image), then ``images/`` in the CWD, then the packaged defaults --
+    the copy bundled inside an installed wheel, or an ``images/`` dir found relative to
+    this file's location.
     """
     roots = []
 
@@ -59,10 +56,29 @@ def resolve_image_roots() -> list[Path]:
     if override:
         roots.append(Path(override))
 
-    roots.append(Path(str(importlib.resources.files("sandbox"))) / "images")
+    local = Path.cwd() / LOCAL_MANIFEST_DIR
+    # .sandbox/ can be an image definition or an image root, not both
+    if not (local / "Dockerfile").is_file():
+        roots.append(local)
+
     roots.append(Path.cwd() / "images")
+    roots.append(Path(str(importlib.resources.files("sandbox"))) / "images")
+    if dev := _nearby_images_root():
+        roots.append(dev)
 
     return [root for root in roots if root.is_dir()]
+
+
+def _nearby_images_root() -> Path | None:
+    """An ``images/`` dir found relative to this file.
+
+    Covers an editable/source-tree install (e.g. ``pip install -e .``).
+    """
+    here = Path(__file__).resolve()
+    repo = here.parents[2]
+    candidate = repo / "images"
+    if candidate.is_dir():
+        return candidate
 
 
 def discover_images(image_roots: list[Path]) -> list[str]:
@@ -73,28 +89,34 @@ def discover_images(image_roots: list[Path]) -> list[str]:
     """
     names = set()
     for root in image_roots:
+        if not root.is_dir():
+            continue
         for child in root.iterdir():
             if child.is_dir() and (child / "Dockerfile").is_file():
                 names.add(child.name)
     return sorted(names)
 
 
-def load_manifest(image_roots: list[Path], name: str) -> Manifest | None:
-    """Load the manifest for ``name`` from the first root that defines it.
-
-    Searches ``image_roots`` in order and uses the first match. An image is any
-    directory with a Dockerfile. The manifest.json is optional (when it is absent, we
-    apply all defaults).
-    """
+def find_manifest_dir(image_roots: list[Path], name: str) -> Path | None:
+    """First ``root/name`` with a Dockerfile, searching roots in order, or None."""
     for root in image_roots:
         image_dir = root / name
         if not (image_dir / "Dockerfile").is_file():
             continue
-        manifest_path = image_dir / "manifest.json"
-        data = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
-        return _build_manifest(data, image_dir, name)
-
+        return image_dir
     return None
+
+
+def load_manifest(root: Path, name: str) -> Manifest | None:
+    """Load the manifest for ``name`` from ``root``.
+
+    Returns None if ``root`` has no Dockerfile.
+    """
+    if not (root / "Dockerfile").is_file():
+        return None
+    manifest_path = root / "manifest.json"
+    data = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+    return _build_manifest(data, root, name)
 
 
 def _build_manifest(data: dict, image_dir: Path, dir_name: str) -> Manifest:

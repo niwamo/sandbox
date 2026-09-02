@@ -14,26 +14,33 @@ pipx install git+https://github.com/niwamo/sandbox
 sb <image> [options] [-- <container command...>]
 ```
 
-It comes with default image definitions (see `images/`).
+It comes with default sandbox image definitions (see `images/`).
 
-## Layout
+## Sandbox definitions
 
-```
-pyproject.toml          # Python project (installs the `sb` command)
-src/sandbox/            # Python package
-images/                 # image definitions
-  claude/{manifest.json,Dockerfile,...}
-  gemini/{manifest.json,Dockerfile,...}
-  ...
-tests/                  # Python unittest suite
-```
+The core `sb` command is `sb <sandbox image name>` which finds, builds (if
+necessary), and launches a sandbox from the requested sandbox definition.
 
-`sb` looks for image definitions in several places. In order of descending
+A sandbox definition is a directory containing a `Dockerfile` (mandatory) and a
+`manifest.json` (optional). Additional, arbitrary files may be included in the
+directory for use by the `Dockerfile`.
+
+`sb` looks for sandbox definitions in several places. In order of descending
 precedence:
 
 - the dir pointed to by the `SANDBOX_IMAGES_DIR` environment variable
-- the `images/` dir sitting next to the `uv` or `pipx`-managed install
+- a `.sandbox/` in the current working directory, which may itself be an image
+  dir, or a directory of image dirs. (It cannot be both.)
 - an `images/` directory in the current working directory
+- the `images/` dir sitting next to the `uv` or `pipx`-managed install, or --
+  for an editable/source-tree install -- this repo's `images/`
+
+Because the local roots (`.sandbox/` and `images/` under the cwd) precede the
+packaged defaults, a project can override a built-in image.
+
+For un-named, repo-specific sandbox definitions, place a `Dockerfile` (and,
+optionally, a `manifest.json` and other files) in `.sandbox/`. That sandbox can
+be invoked with `sb .`.
 
 ## Install
 
@@ -89,11 +96,9 @@ safe way to see what `sb` would do.
 
 ## Manifest schema
 
-Each image is a directory under `images/` containing a `Dockerfile`. It may also
-contain a `manifest.json` that declares what used to be hardcoded in the
-launcher: the container user, extra mounts, and which host env vars to carry
-over. The manifest and all of its fields are optional; an image with only a
-`Dockerfile` uses all defaults.
+Each image directory may contain a `manifest.json` that declares the container
+user, extra mounts, and host env vars to pass through. The manifest and all of
+its fields are optional; an image with only a `Dockerfile` uses all defaults.
 
 | Field             | Type                    | Default                | Meaning                                                        |
 | ----------------- | ----------------------- | ---------------------- | -------------------------------------------------------------- |
@@ -102,6 +107,7 @@ over. The manifest and all of its fields are optional; an image with only a
 | `context`         | string                  | `"."`                  | build context, relative to the manifest dir                    |
 | `dockerfile`      | string                  | `"Dockerfile"`         | Dockerfile path, relative to the context                       |
 | `user`            | string \| null          | `null`                 | value for `docker -u`; `null` means the image default (root)   |
+| `remap_user`      | bool                    | `true`                 | remap the image's user to the host UID/GID                     |
 | `mounts`          | array                   | `[]`                   | bind mounts (see below)                                        |
 | `env_passthrough` | array of string         | `[]`                   | host env var names to forward when set                         |
 | `workdir_mount`   | object \| null          | enabled                | how the working dir is mounted (see below); `null` disables it |
@@ -143,10 +149,24 @@ Example (`images/claude/manifest.json`):
 }
 ```
 
+## Local images
+
+A project can define its own sandbox(es) in a `.sandbox/` directory at the
+project root. This keeps dev-environment files out of the project root proper,
+the same way `.github/` or `.vscode/` do. `.sandbox/` can be used two ways (but
+not both at once):
+
+- **A single, unnamed image**: If `.sandbox/` contains a `Dockerfile`, it is
+  treated as a single local image, launched with `sb .`. The sandbox `name` will
+  default to the project directory's basename.
+- **A registry of named images**: If `.sandbox` does not contain a `Dockerfile`,
+  it is treated like `images/`: an image like `.sandbox/claude/Dockerfile` will
+  be found and launched with `sb claude`.
+
 ## `sb` launch process
 
-1. Search the image roots (see Layout) in order for `<image>/`, and load its
-   definition.
+1. Resolve the manifest: for `sb .`, load it from `.sandbox/`; otherwise search
+   the image roots (see "Sandbox definitions") in order for `<image>/`.
 1. Check staleness: fingerprint the build context (a SHA-256 over every file's
    content) and compare it to the `sb.source-hash` label stamped on the image at
    the last build. Build only if the image is missing, the label is absent
@@ -164,6 +184,12 @@ Example (`images/claude/manifest.json`):
    container user, env passthrough). An image that needs only defaults needs no
    manifest at all.
 1. Run `sb <name>`.
+
+## How-to: define a project-specific sandbox
+
+1. Create `.sandbox/` at the project root with a `Dockerfile`. Optionally add a
+   `manifest.json` to override defaults (see "Local images" above).
+1. Run `sb .`.
 
 ## How-to: run the tests
 

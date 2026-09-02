@@ -4,9 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sandbox"
-version = "0.1.0"
+version = "1.1.0"
 description = """
-A thin, manifest-driven wrapper around docker for launching dev containers.
+A tool for defining, managing, and launching containerized sandbox environments
+for agents and/or development.
 """
 readme = "README.md"
 requires-python = ">=3.10"

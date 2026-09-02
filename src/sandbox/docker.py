@@ -50,7 +50,7 @@ class Docker:
         literal ``<no value>`` for a missing map key, which we normalize). The
         caller treats both ``None`` and ``""`` as "needs a build".
         """
-        template = '{{index .Config.Labels "%s"}}' % LABEL_KEY
+        template = f'{{{{index .Config.Labels "{LABEL_KEY}"}}}}'
         result = subprocess.run(
             [self.binary, "inspect", "-f", template, tag],
             capture_output=True,

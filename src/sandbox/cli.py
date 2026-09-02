@@ -4,10 +4,16 @@ import argparse
 import os
 import shutil
 import sys
+from pathlib import Path
 
 from sandbox.docker import Docker
-from sandbox.manifest import discover_images, load_manifest, resolve_image_roots
-from sandbox.run import Context, Options, launch
+from sandbox.manifest import (
+    discover_images,
+    find_manifest_dir,
+    load_manifest,
+    resolve_image_roots,
+)
+from sandbox.run import Context, Options, launch, safe_basename
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -15,7 +21,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="sb",
         description="Launch a docker dev container for the working directory.",
     )
-    parser.add_argument("image", help="image to launch (a directory under images/)")
+    parser.add_argument(
+        "image", help="image to launch (a directory under images/ or .sandbox/), or '.'"
+    )
     parser.add_argument(
         "-r", "--rebuild", action="store_true", help="force rebuild, ignoring staleness"
     )
@@ -69,13 +77,26 @@ def main(argv=None) -> int:
 
     args = build_parser().parse_args(head)
 
-    image_roots = resolve_image_roots()
-    manifest = load_manifest(image_roots, args.image)
-    if manifest is None:
-        available = ", ".join(discover_images(image_roots)) or "(none found)"
-        print(f"sandbox: unknown image '{args.image}'", file=sys.stderr)
-        print(f"available images: {available}", file=sys.stderr)
-        return 2
+    if args.image == ".":
+        cwd = Path.cwd()
+        manifest = load_manifest(cwd / ".sandbox", safe_basename(str(cwd)))
+        if manifest is None:
+            dockerfile = cwd / ".sandbox" / "Dockerfile"
+            print(f"sandbox: {dockerfile} not found", file=sys.stderr)
+            return 2
+    else:
+        image_roots = resolve_image_roots()
+        manifest_dir = find_manifest_dir(image_roots, args.image)
+        manifest = (
+            load_manifest(manifest_dir, args.image)
+            if manifest_dir is not None
+            else None
+        )
+        if manifest is None:
+            available = ", ".join(discover_images(image_roots)) or "(none found)"
+            print(f"sandbox: unknown image '{args.image}'", file=sys.stderr)
+            print(f"available images: {available}", file=sys.stderr)
+            return 2
 
     opts = Options(
         rebuild=args.rebuild,
