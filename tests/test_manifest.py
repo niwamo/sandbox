@@ -71,6 +71,29 @@ class ManifestLoadingTest(unittest.TestCase):
         self.assertEqual(manifest.env_passthrough, ["FAKECLAUDE_CODE_OAUTH_TOKEN"])
         self.assertEqual(manifest.command, ["bash"])
 
+    def test_follow_symlinks_parsing(self):
+        cases = [
+            (None, None),
+            (False, None),
+            ("file", "file"),
+            ("dir", "dir"),
+        ]
+        for i, (value, expected) in enumerate(cases):
+            mount = {"src": "~/x", "dst": "/x"}
+            if value is not None:
+                mount["follow_symlinks"] = value
+            image_dir = self._write_image(f"img{i}", {"mounts": [mount]})
+            manifest = load_manifest(image_dir, f"img{i}")
+            assert manifest is not None
+            self.assertEqual(manifest.mounts[0].follow_symlinks, expected, value)
+
+    def test_invalid_follow_symlinks_raises(self):
+        for i, value in enumerate(["all", True]):
+            mount = {"src": "~/x", "dst": "/x", "follow_symlinks": value}
+            image_dir = self._write_image(f"bad{i}", {"mounts": [mount]})
+            with self.assertRaises(ValueError):
+                load_manifest(image_dir, f"bad{i}")
+
     def test_null_workdir_mount_disables_it(self):
         image_dir = self._write_image("nomount", {"workdir_mount": None})
         manifest = load_manifest(image_dir, "nomount")

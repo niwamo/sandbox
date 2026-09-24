@@ -116,12 +116,36 @@ its fields are optional; an image with only a `Dockerfile` uses all defaults.
 
 A `mounts` entry:
 
-| Field      | Type   | Default    | Meaning                                                        |
-| ---------- | ------ | ---------- | -------------------------------------------------------------- |
-| `src`      | string | (required) | host path; supports `~`, `${VAR}`, `{cwd}`, `{basename}`       |
-| `dst`      | string | (required) | container path                                                 |
-| `ro`       | bool   | `false`    | mount read-only                                                |
-| `required` | bool   | `false`    | error if the source is missing; otherwise the mount is skipped |
+| Field             | Type                        | Default    | Meaning                                                        |
+| ----------------- | --------------------------- | ---------- | -------------------------------------------------------------- |
+| `src`             | string                      | (required) | host path; supports `~`, `${VAR}`, `{cwd}`, `{basename}`       |
+| `dst`             | string                      | (required) | container path                                                 |
+| `ro`              | bool                        | `false`    | mount read-only                                                |
+| `required`        | bool                        | `false`    | error if the source is missing; otherwise the mount is skipped |
+| `follow_symlinks` | `"file"` \| `"dir"` \| null | `null`     | find and mount symlink targets under `src` (see below)         |
+
+### Following symlinks
+
+A bind mount copies symlinks as-is, and the container resolves them against its
+own filesystem. A link that is absolute, or relative but pointing outside the
+mounted directory, is therefore broken in the container -- e.g.
+`~/.claude/settings.json` symlinked into a dotfiles repo.
+
+With `follow_symlinks`, `sb` scans the mount source for such links and mounts
+each link's host target at the path the link resolves to inside the container.
+The link itself is unchanged. Mounted directories are scanned in turn, so links
+within links are followed too. Symlink-driven mounts inherit the parent mount's
+`ro` setting.
+
+Allowed values for `follow_symlinks`:
+
+- `"file"`: mount the link target exactly. Breaks programs that update files by
+  writing a temp file and renaming it over the original (fails with `EBUSY`).
+- `"dir"`: for a link to a file, mount the target's parent directory, so
+  rename-style updates work. Increases filesystem exposure.
+
+The following symlinks are always skipped: links broken on the host, links that
+resolve within the mount, and links to `/`, or to an ancestor of `dst`.
 
 The `workdir_mount` object:
 
@@ -140,9 +164,8 @@ Example (`images/claude/manifest.json`):
 ```json
 {
   "name": "claude",
-  "user": "1000:1000",
   "mounts": [
-    { "src": "~/.claude", "dst": "/home/ubuntu/.claude", "required": false },
+    { "src": "~/.claude", "dst": "/home/ubuntu/.claude", "required": false, "follow_symlinks": "dir" },
     { "src": "~/.claude.json", "dst": "/home/ubuntu/.claude.json", "required": false }
   ],
   "env_passthrough": ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]

@@ -22,6 +22,7 @@ from sandbox.run import (  # noqa: E402
     to_host_mount_path,
 )
 from sandbox.staleness import LABEL_KEY, source_hash  # noqa: E402
+from sandbox.symlinks import FollowSymlinkMode  # noqa: E402
 
 
 def make_manifest(**overrides):
@@ -228,6 +229,32 @@ class AssembleRunArgsTest(unittest.TestCase):
         opts = Options(mounts=[f"{src}:/data:ro"])
         args, _ = assemble_run_args(make_manifest(), opts, self._ctx())
         self.assertIn(f"{src}:/data:ro", args)
+
+    def test_follow_symlinks_adds_target_mounts(self):
+        target = self.tmp / "dotfiles" / "settings.json"
+        target.parent.mkdir()
+        target.write_text("{}")
+        (self.home / ".fakeclaude" / "settings.json").symlink_to(target)
+        manifest = make_manifest(
+            mounts=[
+                Mount("~/.fakeclaude", "/home/ubuntu/.fakeclaude", ro=True),
+                Mount("~/.fakeclaude", "/nofollow"),  # not opted in: adds nothing
+            ]
+        )
+        manifest.mounts[0].follow_symlinks = FollowSymlinkMode.FILE
+        args, _ = assemble_run_args(manifest, Options(), self._ctx())
+        self.assertIn(f"{target}:{target}:ro", args)
+        self.assertEqual(" ".join(args).count(str(target)), 2)  # host and dst, once
+
+    def test_follow_symlinks_ignored_on_windows(self):
+        target = self.tmp / "settings.json"
+        target.write_text("{}")
+        (self.home / ".fakeclaude" / "settings.json").symlink_to(target)
+        mount = Mount("~/.fakeclaude", "/c", follow_symlinks=FollowSymlinkMode.FILE)
+        ctx = self._ctx()
+        ctx.windows = True
+        args, _ = assemble_run_args(make_manifest(mounts=[mount]), Options(), ctx)
+        self.assertNotIn(str(target), " ".join(args))
 
     def test_null_workdir_mount_omits_workdir(self):
         manifest = make_manifest(workdir_mount=None)

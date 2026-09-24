@@ -14,6 +14,7 @@ from pathlib import Path
 from sandbox.docker import DockerClient
 from sandbox.manifest import Manifest, Mount
 from sandbox.staleness import LABEL_KEY, source_hash
+from sandbox.symlinks import find_symlink_mounts
 
 # Forwarding these via --all-env would clobber the container's own values.
 ALL_ENV_DENYLIST = {"PATH", "HOME", "HOSTNAME"}
@@ -203,8 +204,13 @@ def assemble_run_args(
 
     for mount in manifest.mounts:
         spec = _resolve_mount(mount, ctx)
-        if spec is not None:
-            args += ["-v", spec]
+        if spec is None:
+            continue
+        args += ["-v", spec]
+        if mount.follow_symlinks and not ctx.windows:
+            src = expand_path(mount.src, ctx)
+            for host, dst in find_symlink_mounts(src, mount.dst, mount.follow_symlinks):
+                args += ["-v", f"{host}:{dst}" + (":ro" if mount.ro else "")]
 
     for raw in opts.mounts:
         src, dst, ro = parse_mount_spec(raw)

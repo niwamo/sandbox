@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from sandbox.symlinks import FollowSymlinkMode
+
 DOCKER_USER = "niwamo"
 
 # per-project image definition, invoked with `sb .` OR a dir of image dirs
@@ -18,6 +20,7 @@ class Mount:
     dst: str
     ro: bool = False
     required: bool = False
+    follow_symlinks: FollowSymlinkMode | None = None
 
 
 @dataclass
@@ -132,6 +135,9 @@ def _build_manifest(data: dict, image_dir: Path, dir_name: str) -> Manifest:
             dst=m["dst"],
             ro=m.get("ro", False),
             required=m.get("required", False),
+            follow_symlinks=FollowSymlinkMode(m["follow_symlinks"])
+            if m.get("follow_symlinks")
+            else None,
         )
         for m in data.get("mounts", [])
     ]
