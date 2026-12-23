@@ -16,3 +16,10 @@ Once the PR is merged, CI tags the commit on `main` as `v<version>`.
 
 A pull request may also add `CHANGELOG.md` sections for past releases, up to the
 version on `main`.
+
+## How-to: run the tests
+
+```
+pipx install tox
+tox run
+```
