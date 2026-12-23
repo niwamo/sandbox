@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from sandbox.manifest import (  # noqa: E402
     discover_images,
@@ -250,7 +250,7 @@ class ResolveImageRootsTest(unittest.TestCase):
         missing_packaged = self.tmp / "not-a-real-package"
         with patch("importlib.resources.files", return_value=missing_packaged):
             roots = resolve_image_roots()
-        repo_images = Path(__file__).resolve().parents[1] / "images"
+        repo_images = Path(__file__).resolve().parents[2] / "images"
         self.assertIn(repo_images, roots)
 
     def test_local_sandbox_registry_precedes_cwd_images(self):
@@ -276,7 +276,7 @@ class RealManifestsTest(unittest.TestCase):
     """The manifests shipped in the repo load and carry the expected config."""
 
     def setUp(self):
-        self.root = Path(__file__).resolve().parents[1] / "images"
+        self.root = Path(__file__).resolve().parents[2] / "images"
 
     def test_claude(self):
         manifest = load_manifest(self.root / "claude", "claude")
