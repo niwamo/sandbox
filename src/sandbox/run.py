@@ -8,7 +8,7 @@ real environment or a docker daemon.
 
 import shlex
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from sandbox.docker import DockerClient
@@ -63,8 +63,16 @@ def safe_basename(cwd: str) -> str:
     return _FALLBACK_BASENAME
 
 
-def expand_vars(text: str, env: dict) -> str:
-    """Expand ``${VAR}`` references using ``env`` (missing vars become empty)."""
+def expand_path(value: str, ctx: Context) -> str:
+    """Expand ``{cwd}``, ``{basename}``, leading ``~``, and ``${VAR}`` in a path.
+
+    Missing vars become empty.
+    """
+    text = value.replace("{cwd}", ctx.cwd).replace("{basename}", safe_basename(ctx.cwd))
+    if text.startswith("~"):
+        home = ctx.env.get("HOME") or ctx.env.get("USERPROFILE") or ""
+        text = home + text[1:]
+
     out = []
     i = 0
     while i < len(text):
@@ -73,7 +81,7 @@ def expand_vars(text: str, env: dict) -> str:
             if end == -1:
                 out.append(text[i:])
                 break
-            out.append(env.get(text[i + 2 : end], ""))
+            out.append(ctx.env.get(text[i + 2 : end], ""))
             i = end + 1
         else:
             out.append(text[i])
@@ -81,27 +89,8 @@ def expand_vars(text: str, env: dict) -> str:
     return "".join(out)
 
 
-def expand_path(value: str, ctx: Context) -> str:
-    """Expand ``{cwd}``, ``{basename}``, leading ``~``, and ``${VAR}`` in a path."""
-    out = value.replace("{cwd}", ctx.cwd).replace("{basename}", safe_basename(ctx.cwd))
-    if out.startswith("~"):
-        home = ctx.env.get("HOME") or ctx.env.get("USERPROFILE") or ""
-        out = home + out[1:]
-    return expand_vars(out, ctx.env)
-
-
-def to_host_mount_path(path: str, windows: bool) -> str:
-    """Translate a Windows path to the form Docker Desktop expects for ``-v``."""
-    if not windows:
-        return path
-    translated = path.replace("\\", "/")
-    if len(translated) >= 2 and translated[1] == ":" and translated[0].isalpha():
-        translated = "/" + translated[0].lower() + translated[2:]
-    return translated
-
-
-def parse_mount_spec(spec: str) -> tuple[str, str, bool]:
-    """Parse ``SRC:DST[:ro|:rw]`` into (src, dst, ro).
+def parse_mount_spec(spec: str) -> Mount:
+    """Parse ``SRC:DST[:ro|:rw]`` into a required mount.
 
     Splits from the right so a Windows ``C:\\path`` source is not mistaken for the
     SRC:DST separator.
@@ -116,7 +105,7 @@ def parse_mount_spec(spec: str) -> tuple[str, str, bool]:
     sep = body.rfind(":")
     if sep <= 0:
         raise ValueError(f"invalid mount spec (need SRC:DST): {spec!r}")
-    return body[:sep], body[sep + 1 :], ro
+    return Mount(src=body[:sep], dst=body[sep + 1 :], ro=ro, required=True)
 
 
 def assemble_env(
@@ -194,28 +183,36 @@ def assemble_run_args(
     elif manifest.user:
         args += ["-u", manifest.user]
 
+    mounts: list[Mount] = []  # sources expanded to host paths
+
     workdir = None
     if manifest.workdir_mount and manifest.workdir_mount.enabled:
         container_path = expand_path(manifest.workdir_mount.container_path, ctx)
-        host = to_host_mount_path(ctx.cwd, ctx.windows)
-        args += ["-v", f"{host}:{container_path}"]
+        # A Windows host path isn't a valid container path.
+        if container_path == ctx.cwd and ctx.windows:
+            container_path = f"/opt/{safe_basename(ctx.cwd)}"
+        mounts.append(Mount(src=ctx.cwd, dst=container_path))
         if manifest.workdir_mount.set_workdir:
             workdir = container_path
 
-    for mount in manifest.mounts:
-        spec = _resolve_mount(mount, ctx)
-        if spec is None:
+    cli_mounts = [parse_mount_spec(raw) for raw in opts.mounts]
+    for mount in [*manifest.mounts, *cli_mounts]:
+        src = expand_path(mount.src, ctx)
+        if not Path(src).exists():
+            if mount.required:
+                raise ValueError(f"mount source does not exist: {src}")
             continue
-        args += ["-v", spec]
-        if mount.follow_symlinks and not ctx.windows:
-            src = expand_path(mount.src, ctx)
-            for host, dst in find_symlink_mounts(src, mount.dst, mount.follow_symlinks):
-                args += ["-v", f"{host}:{dst}" + (":ro" if mount.ro else "")]
+        expanded = replace(mount, src=src)
+        mounts.append(expanded)
+        if mount.symlink_mounting_mode and not ctx.windows:
+            mounts += find_symlink_mounts(expanded)
 
-    for raw in opts.mounts:
-        src, dst, ro = parse_mount_spec(raw)
-        spec = _resolve_mount(Mount(src=src, dst=dst, ro=ro, required=True), ctx)
-        args += ["-v", spec]
+    # --mount, unlike -v, has no trouble with a colon in a path (e.g. C:\)
+    for mount in mounts:
+        spec = f"type=bind,source={mount.src},target={mount.dst}"
+        if mount.ro:
+            spec += ",readonly"
+        args += ["--mount", spec]
 
     run_names, run_env = assemble_env(manifest, opts, ctx.env)
     for key in run_names:
@@ -231,24 +228,6 @@ def assemble_run_args(
         args += command
 
     return args, {**run_env, **user_env}
-
-
-def _resolve_mount(mount: Mount, ctx: Context) -> str | None:
-    """Expand a mount source and return its ``host:dst[:ro]`` spec.
-
-    Returns None (skip) when an optional source is missing; raises when a required
-    source is missing.
-    """
-    src = expand_path(mount.src, ctx)
-    if not Path(src).exists():
-        if mount.required:
-            raise ValueError(f"mount source does not exist: {src}")
-        return None
-    host = to_host_mount_path(src, ctx.windows)
-    spec = f"{host}:{mount.dst}"
-    if mount.ro:
-        spec += ":ro"
-    return spec
 
 
 def launch(

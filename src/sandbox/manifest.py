@@ -4,14 +4,18 @@ import importlib.resources
 import json
 import os
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
-
-from sandbox.symlinks import FollowSymlinkMode
 
 DOCKER_USER = "niwamo"
 
 # per-project image definition, invoked with `sb .` OR a dir of image dirs
 LOCAL_MANIFEST_DIR = ".sandbox"
+
+
+class SymlinkMountingMode(str, Enum):
+    FILE = "file"
+    DIR = "dir"
 
 
 @dataclass
@@ -20,13 +24,13 @@ class Mount:
     dst: str
     ro: bool = False
     required: bool = False
-    follow_symlinks: FollowSymlinkMode | None = None
+    symlink_mounting_mode: SymlinkMountingMode | None = None
 
 
 @dataclass
 class WorkdirMount:
     enabled: bool = True
-    container_path: str = "/opt/{basename}"
+    container_path: str = "{cwd}"
     set_workdir: bool = True
 
 
@@ -135,8 +139,8 @@ def _build_manifest(data: dict, image_dir: Path, dir_name: str) -> Manifest:
             dst=m["dst"],
             ro=m.get("ro", False),
             required=m.get("required", False),
-            follow_symlinks=FollowSymlinkMode(m["follow_symlinks"])
-            if m.get("follow_symlinks")
+            symlink_mounting_mode=SymlinkMountingMode(m["symlink_mounting_mode"])
+            if m.get("symlink_mounting_mode")
             else None,
         )
         for m in data.get("mounts", [])

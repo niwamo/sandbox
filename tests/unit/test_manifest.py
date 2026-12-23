@@ -47,7 +47,7 @@ class ManifestLoadingTest(unittest.TestCase):
         self.assertTrue(manifest.interactive)
         assert manifest.workdir_mount is not None
         self.assertTrue(manifest.workdir_mount.enabled)
-        self.assertEqual(manifest.workdir_mount.container_path, "/opt/{basename}")
+        self.assertEqual(manifest.workdir_mount.container_path, "{cwd}")
         self.assertEqual(manifest.context_dir, str(self.root / "demo"))
 
     def test_fields_are_parsed(self):
@@ -71,7 +71,7 @@ class ManifestLoadingTest(unittest.TestCase):
         self.assertEqual(manifest.env_passthrough, ["FAKECLAUDE_CODE_OAUTH_TOKEN"])
         self.assertEqual(manifest.command, ["bash"])
 
-    def test_follow_symlinks_parsing(self):
+    def test_symlink_mounting_mode_parsing(self):
         cases = [
             (None, None),
             (False, None),
@@ -81,15 +81,15 @@ class ManifestLoadingTest(unittest.TestCase):
         for i, (value, expected) in enumerate(cases):
             mount = {"src": "~/x", "dst": "/x"}
             if value is not None:
-                mount["follow_symlinks"] = value
+                mount["symlink_mounting_mode"] = value
             image_dir = self._write_image(f"img{i}", {"mounts": [mount]})
             manifest = load_manifest(image_dir, f"img{i}")
             assert manifest is not None
-            self.assertEqual(manifest.mounts[0].follow_symlinks, expected, value)
+            self.assertEqual(manifest.mounts[0].symlink_mounting_mode, expected, value)
 
-    def test_invalid_follow_symlinks_raises(self):
+    def test_invalid_symlink_mounting_mode_raises(self):
         for i, value in enumerate(["all", True]):
-            mount = {"src": "~/x", "dst": "/x", "follow_symlinks": value}
+            mount = {"src": "~/x", "dst": "/x", "symlink_mounting_mode": value}
             image_dir = self._write_image(f"bad{i}", {"mounts": [mount]})
             with self.assertRaises(ValueError):
                 load_manifest(image_dir, f"bad{i}")

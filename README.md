@@ -116,13 +116,13 @@ its fields are optional; an image with only a `Dockerfile` uses all defaults.
 
 A `mounts` entry:
 
-| Field             | Type                        | Default    | Meaning                                                        |
-| ----------------- | --------------------------- | ---------- | -------------------------------------------------------------- |
-| `src`             | string                      | (required) | host path; supports `~`, `${VAR}`, `{cwd}`, `{basename}`       |
-| `dst`             | string                      | (required) | container path                                                 |
-| `ro`              | bool                        | `false`    | mount read-only                                                |
-| `required`        | bool                        | `false`    | error if the source is missing; otherwise the mount is skipped |
-| `follow_symlinks` | `"file"` \| `"dir"` \| null | `null`     | find and mount symlink targets under `src` (see below)         |
+| Field                   | Type                        | Default    | Meaning                                                        |
+| ----------------------- | --------------------------- | ---------- | -------------------------------------------------------------- |
+| `src`                   | string                      | (required) | host path; supports `~`, `${VAR}`, `{cwd}`, `{basename}`       |
+| `dst`                   | string                      | (required) | container path                                                 |
+| `ro`                    | bool                        | `false`    | mount read-only                                                |
+| `required`              | bool                        | `false`    | error if the source is missing; otherwise the mount is skipped |
+| `symlink_mounting_mode` | `"file"` \| `"dir"` \| null | `null`     | find and mount symlink targets under `src` (see below)         |
 
 ### Following symlinks
 
@@ -131,13 +131,13 @@ own filesystem. A link that is absolute, or relative but pointing outside the
 mounted directory, is therefore broken in the container -- e.g.
 `~/.claude/settings.json` symlinked into a dotfiles repo.
 
-With `follow_symlinks`, `sb` scans the mount source for such links and mounts
-each link's host target at the path the link resolves to inside the container.
-The link itself is unchanged. Mounted directories are scanned in turn, so links
-within links are followed too. Symlink-driven mounts inherit the parent mount's
-`ro` setting.
+With `symlink_mounting_mode`, `sb` scans the mount source for such links and
+mounts each link's host target at the path the link resolves to inside the
+container. The link itself is unchanged. Mounted directories are scanned in
+turn, so links within links are followed too. Symlink-driven mounts inherit the
+parent mount's `ro` setting.
 
-Allowed values for `follow_symlinks`:
+Allowed values for `symlink_mounting_mode`:
 
 - `"file"`: mount the link target exactly. Breaks programs that update files by
   writing a temp file and renaming it over the original (fails with `EBUSY`).
@@ -149,15 +149,19 @@ resolve within the mount, and links to `/`, or to an ancestor of `dst`.
 
 The `workdir_mount` object:
 
-| Field            | Type   | Default           | Meaning                                                   |
-| ---------------- | ------ | ----------------- | --------------------------------------------------------- |
-| `enabled`        | bool   | `true`            | mount the working directory                               |
-| `container_path` | string | `/opt/{basename}` | where to mount it; `{basename}` is the working dir's name |
-| `set_workdir`    | bool   | `true`            | also set the container working directory to that path     |
+| Field            | Type   | Default | Meaning                                               |
+| ---------------- | ------ | ------- | ----------------------------------------------------- |
+| `enabled`        | bool   | `true`  | mount the working directory                           |
+| `container_path` | string | `{cwd}` | where to mount it (see below)                         |
+| `set_workdir`    | bool   | `true`  | also set the container working directory to that path |
 
-`{basename}` is sanitized: if the working directory's name is empty, `.`/`..`,
-or contains characters outside `A-Za-z0-9._-`, it falls back to `workspace` (so
-you get `/opt/workspace`).
+By default, the working directory is mounted at its host path. Paths in the
+container then match the host's. On Windows hosts, `sb` mounts the working
+directory at `/opt/{basename}` instead.
+
+`{basename}` is the working directory's name. It's sanitized: if the name is
+empty, `.`/`..`, or contains characters outside `A-Za-z0-9._-`, it falls back to
+`workspace` (so you get `/opt/workspace`).
 
 Example (`images/claude/manifest.json`):
 
@@ -165,7 +169,7 @@ Example (`images/claude/manifest.json`):
 {
   "name": "claude",
   "mounts": [
-    { "src": "~/.claude", "dst": "/home/ubuntu/.claude", "required": false, "follow_symlinks": "dir" },
+    { "src": "~/.claude", "dst": "/home/ubuntu/.claude", "required": false, "symlink_mounting_mode": "dir" },
     { "src": "~/.claude.json", "dst": "/home/ubuntu/.claude.json", "required": false }
   ],
   "env_passthrough": ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]

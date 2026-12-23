@@ -5,7 +5,7 @@
       "src": "~/.claude",
       "dst": "/home/ubuntu/.claude",
       "required": false,
-      "follow_symlinks": "dir"
+      "symlink_mounting_mode": "dir"
     },
     {
       "src": "~/.claude.json",

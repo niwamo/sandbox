@@ -7,7 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from sandbox.symlinks import FollowSymlinkMode, find_symlink_mounts  # noqa: E402
+from sandbox.manifest import Mount, SymlinkMountingMode  # noqa: E402
+from sandbox.symlinks import find_symlink_mounts  # noqa: E402
 
 
 class SymlinkMountsTest(unittest.TestCase):
@@ -30,19 +31,21 @@ class SymlinkMountsTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def _mounts(self, mode=FollowSymlinkMode.FILE):
-        return find_symlink_mounts(str(self.src), "/c", mode)
+    def _mounts(self, mode=SymlinkMountingMode.FILE):
+        return find_symlink_mounts(
+            Mount(str(self.src), "/c", symlink_mounting_mode=mode)
+        )
 
     def test_absolute_link_is_mounted_at_its_target(self):
         target = self.dotfiles / "settings.json"
         (self.src / "settings.json").symlink_to(target)
-        self.assertEqual(self._mounts(), [(str(target), str(target))])
+        self.assertEqual(self._mounts(), [Mount(str(target), str(target))])
 
     def test_relative_link_resolves_from_the_container_side(self):
         (self.src / "settings.json").symlink_to("../dotfiles/settings.json")
         self.assertEqual(
             self._mounts(),
-            [(str(self.dotfiles / "settings.json"), "/dotfiles/settings.json")],
+            [Mount(str(self.dotfiles / "settings.json"), "/dotfiles/settings.json")],
         )
 
     def test_dir_mode_mounts_the_parent_once(self):
@@ -50,8 +53,8 @@ class SymlinkMountsTest(unittest.TestCase):
         for name in ("settings.json", "keybindings.json"):
             (self.src / name).symlink_to(self.dotfiles / name)
         self.assertEqual(
-            self._mounts(FollowSymlinkMode.DIR),
-            [(str(self.dotfiles), str(self.dotfiles))],
+            self._mounts(SymlinkMountingMode.DIR),
+            [Mount(str(self.dotfiles), str(self.dotfiles))],
         )
 
     def test_working_broken_and_root_links_are_skipped(self):
@@ -69,7 +72,7 @@ class SymlinkMountsTest(unittest.TestCase):
         (other / "back").symlink_to(self.src)
         self.assertEqual(
             self._mounts(),
-            [(str(p), str(p)) for p in (self.dotfiles, other, self.src)],
+            [Mount(str(p), str(p)) for p in (self.dotfiles, other, self.src)],
         )
 
 

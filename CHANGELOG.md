@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- The working directory is mounted at its host path by default. It used to be
+  mounted at `/opt/{basename}`, which is still used on Windows.
+- `sb` passes bind mounts to docker as `--mount` rather than `-v`. Windows host
+  paths are no longer rewritten to `/c/...`.
+- The manifest mount field `follow_symlinks` was renamed to
+  `symlink_mounting_mode`. Old manifests must be updated.
+
 ## 1.2.0 - 2026-09-23
 
 ### Added
