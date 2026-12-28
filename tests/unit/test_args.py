@@ -1,17 +1,18 @@
 import io
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from fakes import FakeDocker  # noqa: E402
-from sandbox.manifest import Manifest, Mount, WorkdirMount  # noqa: E402
-from sandbox.run import (  # noqa: E402
+from fakes import FakeDocker
+from sandbox.manifest import (
+    Manifest,
+    Mount,
+    SymlinkMountingMode,
+    WorkdirMount,
+)
+from sandbox.run import (
     Context,
     Options,
     assemble_env,
@@ -19,10 +20,8 @@ from sandbox.run import (  # noqa: E402
     launch,
     parse_mount_spec,
     safe_basename,
-    to_host_mount_path,
 )
-from sandbox.staleness import LABEL_KEY, source_hash  # noqa: E402
-from sandbox.symlinks import FollowSymlinkMode  # noqa: E402
+from sandbox.staleness import LABEL_KEY, source_hash
 
 
 def make_manifest(**overrides):
@@ -54,25 +53,19 @@ class SafeBasenameTest(unittest.TestCase):
         self.assertEqual(safe_basename("/home/me/my proj"), "workspace")
 
 
-class HostPathTest(unittest.TestCase):
-    def test_linux_identity(self):
-        self.assertEqual(to_host_mount_path("/home/me", False), "/home/me")
-
-    def test_windows_drive_translation(self):
-        self.assertEqual(
-            to_host_mount_path(r"C:\Users\me\proj", True), "/c/Users/me/proj"
-        )
-
-
 class ParseMountSpecTest(unittest.TestCase):
     def test_basic(self):
-        self.assertEqual(parse_mount_spec("/a:/b"), ("/a", "/b", False))
+        self.assertEqual(parse_mount_spec("/a:/b"), Mount("/a", "/b", required=True))
 
     def test_readonly(self):
-        self.assertEqual(parse_mount_spec("/a:/b:ro"), ("/a", "/b", True))
+        self.assertEqual(
+            parse_mount_spec("/a:/b:ro"), Mount("/a", "/b", ro=True, required=True)
+        )
 
     def test_windows_source(self):
-        self.assertEqual(parse_mount_spec(r"C:\x:/y"), (r"C:\x", "/y", False))
+        self.assertEqual(
+            parse_mount_spec(r"C:\x:/y"), Mount(r"C:\x", "/y", required=True)
+        )
 
     def test_missing_separator_raises(self):
         with self.assertRaises(ValueError):
@@ -146,16 +139,18 @@ class AssembleRunArgsTest(unittest.TestCase):
                 "--rm",
                 "-u",
                 "1000:1000",
-                "-v",
-                f"{self.cwd}:/opt/myproj",
-                "-v",
-                f"{self.home}/.fakeclaude:/home/ubuntu/.fakeclaude",
-                "-v",
-                f"{self.home}/.fakeclaude.json:/home/ubuntu/.fakeclaude.json",
+                "--mount",
+                f"type=bind,source={self.cwd},target={self.cwd}",
+                "--mount",
+                f"type=bind,source={self.home}/.fakeclaude,"
+                "target=/home/ubuntu/.fakeclaude",
+                "--mount",
+                f"type=bind,source={self.home}/.fakeclaude.json,"
+                "target=/home/ubuntu/.fakeclaude.json",
                 "-e",
                 "FAKECLAUDE_CODE_OAUTH_TOKEN",
                 "-w",
-                "/opt/myproj",
+                str(self.cwd),
                 "niwamo/fakeclaude:latest",
             ],
         )
@@ -178,12 +173,12 @@ class AssembleRunArgsTest(unittest.TestCase):
             [
                 "run",
                 "--rm",
-                "-v",
-                f"{self.cwd}:/opt/myproj",
+                "--mount",
+                f"type=bind,source={self.cwd},target={self.cwd}",
                 "-e",
                 "GEMINI_API_KEY",
                 "-w",
-                "/opt/myproj",
+                str(self.cwd),
                 "niwamo/gemini:latest",
             ],
         )
@@ -228,9 +223,9 @@ class AssembleRunArgsTest(unittest.TestCase):
         src.mkdir()
         opts = Options(mounts=[f"{src}:/data:ro"])
         args, _ = assemble_run_args(make_manifest(), opts, self._ctx())
-        self.assertIn(f"{src}:/data:ro", args)
+        self.assertIn(f"type=bind,source={src},target=/data,readonly", args)
 
-    def test_follow_symlinks_adds_target_mounts(self):
+    def test_symlink_mounting_mode_adds_target_mounts(self):
         target = self.tmp / "dotfiles" / "settings.json"
         target.parent.mkdir()
         target.write_text("{}")
@@ -241,26 +236,42 @@ class AssembleRunArgsTest(unittest.TestCase):
                 Mount("~/.fakeclaude", "/nofollow"),  # not opted in: adds nothing
             ]
         )
-        manifest.mounts[0].follow_symlinks = FollowSymlinkMode.FILE
+        manifest.mounts[0].symlink_mounting_mode = SymlinkMountingMode.FILE
         args, _ = assemble_run_args(manifest, Options(), self._ctx())
-        self.assertIn(f"{target}:{target}:ro", args)
+        self.assertIn(f"type=bind,source={target},target={target},readonly", args)
         self.assertEqual(" ".join(args).count(str(target)), 2)  # host and dst, once
 
-    def test_follow_symlinks_ignored_on_windows(self):
+    def test_symlink_mounting_mode_ignored_on_windows(self):
         target = self.tmp / "settings.json"
         target.write_text("{}")
         (self.home / ".fakeclaude" / "settings.json").symlink_to(target)
-        mount = Mount("~/.fakeclaude", "/c", follow_symlinks=FollowSymlinkMode.FILE)
+        mount = Mount(
+            "~/.fakeclaude", "/c", symlink_mounting_mode=SymlinkMountingMode.FILE
+        )
         ctx = self._ctx()
         ctx.windows = True
         args, _ = assemble_run_args(make_manifest(mounts=[mount]), Options(), ctx)
         self.assertNotIn(str(target), " ".join(args))
 
+    def test_workdir_on_windows_is_mounted_under_opt(self):
+        ctx = self._ctx()
+        ctx.windows = True
+        args, _ = assemble_run_args(make_manifest(), Options(), ctx)
+        self.assertIn(f"type=bind,source={self.cwd},target=/opt/myproj", args)
+
+    def test_worktree_git_dir_is_mounted(self):
+        git_dir = self.tmp / "repo" / ".git"
+        (git_dir / "worktrees" / "myproj").mkdir(parents=True)
+        (git_dir / "worktrees" / "myproj" / "commondir").write_text("../..\n")
+        (self.cwd / ".git").write_text(f"gitdir: {git_dir}/worktrees/myproj\n")
+        args, _ = assemble_run_args(make_manifest(), Options(), self._ctx())
+        self.assertIn(f"type=bind,source={git_dir},target={git_dir}", args)
+
     def test_null_workdir_mount_omits_workdir(self):
         manifest = make_manifest(workdir_mount=None)
         args, _ = assemble_run_args(manifest, Options(), self._ctx())
         self.assertNotIn("-w", args)
-        self.assertNotIn("-v", args)
+        self.assertNotIn("--mount", args)
 
 
 class LaunchTest(unittest.TestCase):
@@ -308,6 +319,13 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(out.getvalue().startswith("docker run --rm"))
         self.assertEqual(docker.calls, [])
+
+    def test_mounts_are_printed_to_stderr(self):
+        manifest = make_manifest(context_dir=str(self.tmp))
+        err = io.StringIO()
+        launch(manifest, Options(dry_run=True), self._ctx(), FakeDocker(), err=err)
+        err_text = err.getvalue()
+        assert all([word in err_text for word in ("mount", str(self.cwd))])
 
     def test_missing_image_builds_then_runs(self):
         docker = FakeDocker(exists=False)

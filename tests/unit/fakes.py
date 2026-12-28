@@ -1,6 +1,4 @@
-"""A stand-in for the docker boundary so the orchestration can be tested without a
-docker daemon. It records the calls made and returns canned results.
-"""
+"""A stand-in for docker so orchestration can be tested without a docker daemon."""
 
 
 class FakeDocker:

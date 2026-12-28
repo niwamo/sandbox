@@ -6,25 +6,37 @@ on:
       - 'main'
 
 permissions:
-  checks: write
   contents: read
 
 jobs:
-  lint:
-    name: lint checks
+  tox:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: lint checks
+            tox-args: -e lint
+          - name: type checks
+            tox-args: -e type
+          - name: actionlint checks
+            tox-args: -e actionlint
+          - name: unit tests
+            tox-args: -f unit
+          - name: functional tests
+            tox-args: -e functional
 
     steps:
-      - uses: actions/checkout@c2d88d3ecc89a9ef08eebf45d9637801dcee7eb5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
 
       - name: Install tox
         run: |
           sudo apt install -y pipx
           pipx install tox
-          export PATH="${PATH}:${HOME}/.local/bin"
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 
-      - name: Run code linting checks
-        run: tox run -e lint
-
-      - name: Run unit tests
-        run: tox run -f unit
+      - name: Run tox
+        run: tox run ${{ matrix.tox-args }}
