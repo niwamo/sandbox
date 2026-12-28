@@ -1,22 +1,18 @@
 import io
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from fakes import FakeDocker  # noqa: E402
-from sandbox.manifest import (  # noqa: E402
+from fakes import FakeDocker
+from sandbox.manifest import (
     Manifest,
     Mount,
     SymlinkMountingMode,
     WorkdirMount,
 )
-from sandbox.run import (  # noqa: E402
+from sandbox.run import (
     Context,
     Options,
     assemble_env,
@@ -25,7 +21,7 @@ from sandbox.run import (  # noqa: E402
     parse_mount_spec,
     safe_basename,
 )
-from sandbox.staleness import LABEL_KEY, source_hash  # noqa: E402
+from sandbox.staleness import LABEL_KEY, source_hash
 
 
 def make_manifest(**overrides):
@@ -263,6 +259,14 @@ class AssembleRunArgsTest(unittest.TestCase):
         args, _ = assemble_run_args(make_manifest(), Options(), ctx)
         self.assertIn(f"type=bind,source={self.cwd},target=/opt/myproj", args)
 
+    def test_worktree_git_dir_is_mounted(self):
+        git_dir = self.tmp / "repo" / ".git"
+        (git_dir / "worktrees" / "myproj").mkdir(parents=True)
+        (git_dir / "worktrees" / "myproj" / "commondir").write_text("../..\n")
+        (self.cwd / ".git").write_text(f"gitdir: {git_dir}/worktrees/myproj\n")
+        args, _ = assemble_run_args(make_manifest(), Options(), self._ctx())
+        self.assertIn(f"type=bind,source={git_dir},target={git_dir}", args)
+
     def test_null_workdir_mount_omits_workdir(self):
         manifest = make_manifest(workdir_mount=None)
         args, _ = assemble_run_args(manifest, Options(), self._ctx())
@@ -315,6 +319,13 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(out.getvalue().startswith("docker run --rm"))
         self.assertEqual(docker.calls, [])
+
+    def test_mounts_are_printed_to_stderr(self):
+        manifest = make_manifest(context_dir=str(self.tmp))
+        err = io.StringIO()
+        launch(manifest, Options(dry_run=True), self._ctx(), FakeDocker(), err=err)
+        err_text = err.getvalue()
+        assert all([word in err_text for word in ("mount", str(self.cwd))])
 
     def test_missing_image_builds_then_runs(self):
         docker = FakeDocker(exists=False)

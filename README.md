@@ -33,8 +33,9 @@ To give a project its own sandbox, put a `Dockerfile` (and, optionally, a
 
 ## Documentation
 
-- [Usage](docs/usage.md): options, env var forwarding, and how a launch works
-- [Sandbox definitions](docs/images.md): where `sb` finds images, and
+- [Usage](docs/usage.md): options, env var forwarding, how a launch works
+- [Sandbox definitions](docs/images.md): how `sb` finds definitions,
   project-specific sandboxes
 - [Manifest](docs/manifest.md): the `manifest.json` schema
+- [Mounts](docs/mounts.md): working directory, symlink, and git worktree mounts
 - [Contributing](docs/contributing.md): tests, changelog, and releases

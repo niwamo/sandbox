@@ -1,14 +1,11 @@
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-
-from sandbox.manifest import Mount, SymlinkMountingMode  # noqa: E402
-from sandbox.symlinks import find_symlink_mounts  # noqa: E402
+from sandbox.manifest import Mount, SymlinkMountingMode
+from sandbox.symlinks import find_symlink_mounts
 
 
 class SymlinkMountsTest(unittest.TestCase):

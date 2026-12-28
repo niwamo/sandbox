@@ -4,7 +4,7 @@ If ``~/.claude/settings.json`` links to ``/home/me/dotfiles/settings.json``,
 we mount ``/home/me/dotfiles/settings.json`` at ``/home/me/dotfiles/settings.json``
 in the container and leave the symlink as-is.
 
-See "Following symlinks" in docs/manifest.md.
+See "Symlinks" in docs/mounts.md.
 """
 
 import os

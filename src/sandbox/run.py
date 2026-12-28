@@ -15,6 +15,7 @@ from sandbox.docker import DockerClient
 from sandbox.manifest import Manifest, Mount
 from sandbox.staleness import LABEL_KEY, source_hash
 from sandbox.symlinks import find_symlink_mounts
+from sandbox.worktrees import find_git_dir_mounts
 
 # Forwarding these via --all-env would clobber the container's own values.
 ALL_ENV_DENYLIST = {"PATH", "HOME", "HOSTNAME"}
@@ -191,7 +192,10 @@ def assemble_run_args(
         # A Windows host path isn't a valid container path.
         if container_path == ctx.cwd and ctx.windows:
             container_path = f"/opt/{safe_basename(ctx.cwd)}"
-        mounts.append(Mount(src=ctx.cwd, dst=container_path))
+        cwd_mount = Mount(src=ctx.cwd, dst=container_path)
+        mounts.append(cwd_mount)
+        if not ctx.windows:
+            mounts += find_git_dir_mounts(cwd_mount)
         if manifest.workdir_mount.set_workdir:
             workdir = container_path
 
@@ -244,6 +248,10 @@ def launch(
     except ValueError as exc:
         print(f"sandbox: {exc}", file=err)
         return 1
+
+    for i, arg in enumerate(run_args):
+        if arg == "--mount":
+            print(f"sandbox: mount {run_args[i + 1]}", file=err)
 
     # --dry-run prints the run command without touching docker, so it works without
     # a daemon and without (re)building. Only env var names appear (the values are

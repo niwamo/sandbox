@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-28
+
+### Added
+
+- When the working directory is a linked git worktree or a submodule checkout,
+  `sb` also mounts the git data that its `.git` file points to.
+- `sb` prints each mount to stderr at launch.
+
 ### Changed
 
 - The working directory is mounted at its host path by default. It used to be

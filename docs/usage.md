@@ -49,4 +49,5 @@ safe way to see what `sb` would do.
    `--no-build`).
 1. Assemble the `docker run` arguments from the manifest plus CLI options,
    expanding `~`/`${VAR}`/`{cwd}`/`{basename}` on the host.
+1. Print each mount to stderr.
 1. Run the container (or, with `--dry-run`, print the command).

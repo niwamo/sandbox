@@ -1,15 +1,12 @@
 import json
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-
-from sandbox.manifest import (  # noqa: E402
+from sandbox.manifest import (
     discover_images,
     find_manifest_dir,
     load_manifest,
