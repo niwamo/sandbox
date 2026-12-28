@@ -24,6 +24,8 @@ jobs:
             tox-args: -e actionlint
           - name: unit tests
             tox-args: -f unit
+          - name: functional tests
+            tox-args: -e functional
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7

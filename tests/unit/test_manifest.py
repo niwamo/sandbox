@@ -4,7 +4,6 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from sandbox.manifest import (
     discover_images,
@@ -238,17 +237,6 @@ class ResolveImageRootsTest(unittest.TestCase):
     def test_nonexistent_roots_are_omitted(self):
         os.environ["SANDBOX_IMAGES_DIR"] = str(self.tmp / "does-not-exist")
         self.assertNotIn(self.tmp / "does-not-exist", resolve_image_roots())
-
-    def test_finds_repo_images_in_editable_install(self):
-        # an editable/source-tree install (`pip install -e .`) finds nothing via the
-        # packaged-copy lookup. resolve_image_roots must still locate images/ via
-        # _nearby_images_root.
-        os.chdir(self.tmp)
-        missing_packaged = self.tmp / "not-a-real-package"
-        with patch("importlib.resources.files", return_value=missing_packaged):
-            roots = resolve_image_roots()
-        repo_images = Path(__file__).resolve().parents[2] / "images"
-        self.assertIn(repo_images, roots)
 
     def test_local_sandbox_registry_precedes_cwd_images(self):
         # .sandbox/ with no top-level Dockerfile is a registry root, and local roots

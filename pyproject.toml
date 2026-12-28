@@ -40,13 +40,27 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.tox]
 requires = ["tox>=4.46", "tox-uv>=1"]
-env_list = ["unit-py310", "unit-py312", "unit-py314", "lint", "type", "actionlint"]
+env_list = [
+  "unit-py310", "unit-py312", "unit-py314", "functional",
+  "lint", "type", "actionlint"
+]
 
 [tool.tox.env_base.unit]
 factors = [["py310", "py312", "py314"]]
 description = "Run unit tests"
 recreate = true
 commands = [["python", "-m", "unittest", "discover", "-s", "tests/unit"]]
+
+[tool.tox.env.functional]
+description = "Run functional tests against an installed sb"
+skip_install = true
+allowlist_externals = ["bash"]
+# run every script, then fail if any of them failed
+commands = [[
+    "bash",
+    "-c",
+    'status=0; for t in tests/functional/*.sh; do bash "$t" || status=1; done; exit $status',
+]]
 
 [tool.tox.env.lint]
 description = "Lint and format-check with ruff"
